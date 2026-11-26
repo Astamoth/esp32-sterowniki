@@ -1,0 +1,120 @@
+#include "CcSelfDiag.h"
+
+void CcSelfDiag::begin(const CcSelfDiagConfig& cfg) {
+  _cfg = cfg;
+  uint32_t now = millis();
+  _lastHeapCheck = now;
+  _lastHourly = now;
+  _loopStart = now;
+  _active = false;
+  _changed = false;
+  _mask = 0;
+  _appMask = 0;
+  _appCount = 0;
+  _leakSuspected = false;
+  _streak = 0;
+  _lastHourMinHeap = 0;
+  _loopWindowMax = 0;
+}
+
+void CcSelfDiag::beginLoop() { _loopStart = millis(); }
+
+void CcSelfDiag::endLoop(uint32_t excludedMs) {
+  uint32_t now = millis();
+  uint32_t work = now - _loopStart;
+  work = (work > excludedMs) ? (work - excludedMs) : 0;
+  update(now, work);
+}
+
+void CcSelfDiag::registerProblem(uint8_t flag, uint32_t now, const char* why) {
+  _lastViolation = now;
+  bool changed = false;
+  if (!(_mask & flag)) {
+    _mask |= flag;
+    changed = true;
+    CC_LOG("[SELFDIAG] Problem: %s\n", why);
+  }
+  if (!_active) {
+    _active = true;
+    changed = true;
+  }
+  if (changed) {
+    _changed = true;
+    notify();
+  }
+}
+
+void CcSelfDiag::update(uint32_t now, uint32_t loopWorkMs) {
+  if (loopWorkMs > _loopWindowMax) _loopWindowMax = loopWorkMs;
+  if (loopWorkMs > _cfg.loopMaxMs) registerProblem(SlowLoop, now, "loop() iteration too long");
+
+  if (now - _lastHeapCheck >= _cfg.heapCheckMs) {
+    _lastHeapCheck = now;
+    if (ESP.getFreeHeap() < _cfg.heapLowBytes) registerProblem(LowHeap, now, "low free heap");
+    if (ESP.getMaxAllocHeap() < _cfg.maxBlockLowBytes) registerProblem(Fragmented, now, "heap fragmentation");
+    if (_leakSuspected) registerProblem(HeapLeak, now, "suspected memory leak");
+  }
+
+  // Trend: minimum wolnego heap bije nowe rekordy godzina po godzinie = wyciek.
+  if (now - _lastHourly >= _cfg.hourMs) {
+    _lastHourly = now;
+    uint32_t minHeap = ESP.getMinFreeHeap();
+    if (_lastHourMinHeap != 0 && minHeap < _lastHourMinHeap) {
+      if (_streak == 0) _streakStartMinHeap = _lastHourMinHeap;
+      if (_streak < 255) _streak++;
+    } else {
+      _streak = 0;
+    }
+    _lastHourMinHeap = minHeap;
+    _leakSuspected = (_streak >= _cfg.leakStreakHours) &&
+                     (_streakStartMinHeap - minHeap >= _cfg.leakMinDropBytes);
+  }
+
+  if (_active && now - _lastViolation >= _cfg.clearHoldMs) {
+    _active = false;
+    _mask = 0;
+    _changed = true;
+    CC_LOG("[SELFDIAG] Problem cleared.\n");
+    notify();
+  }
+}
+
+int CcSelfDiag::addAppFlag(const char* name) {
+  if (!name || _appCount >= 8) return -1;
+  _appNames[_appCount] = name;
+  return _appCount++;
+}
+
+void CcSelfDiag::setAppFlag(uint8_t index, bool on) {
+  if (index >= _appCount) return;
+  bool was = (_appMask & (1u << index)) != 0;
+  if (was == on) return;
+  if (on) {
+    _appMask = (uint8_t)(_appMask | (1u << index));
+    CC_LOG("[SELFDIAG] Problem: %s\n", _appNames[index]);
+  } else {
+    _appMask = (uint8_t)(_appMask & ~(1u << index));
+    CC_LOG("[SELFDIAG] Cleared: %s\n", _appNames[index]);
+  }
+  _changed = true;
+  notify();
+}
+
+void CcSelfDiag::reasonText(char* out, size_t size) const {
+  if (size == 0) return;
+  out[0] = 0;
+  if (_mask == 0 && _appMask == 0) { snprintf(out, size, "OK"); return; }
+  const struct { uint8_t bit; const char* text; } items[4] = {
+    { LowHeap, "LOW_HEAP" }, { Fragmented, "FRAGMENTED" },
+    { HeapLeak, "HEAP_LEAK" }, { SlowLoop, "SLOW_LOOP" }
+  };
+  size_t len = 0;
+  auto add = [&](const char* text) {
+    if (len >= size - 1) return;
+    int n = snprintf(out + len, size - len, "%s%s", len ? "," : "", text);
+    if (n < 0) return;
+    len += ((size_t)n >= size - len) ? (size - len - 1) : (size_t)n;
+  };
+  for (uint8_t i = 0; i < 4; i++) if (_mask & items[i].bit) add(items[i].text);
+  for (uint8_t i = 0; i < _appCount; i++) if (_appMask & (1u << i)) add(_appNames[i]);
+}

@@ -1,0 +1,80 @@
+# Zmiany
+
+## 1.3.0
+
+Zgodna wstecz z 1.2.0 (nowe API jest dodatkowe; pelny zestaw testow 1.2.0 przechodzi bez zmian poza numerem wersji).
+
+- `CcMqttSession::addExternalTopic(topic)` + hook `onExternal(index, payload, length)`: subskrypcja tematow cudzych sterownikow
+  tylko do odczytu (maks. `CC_MQTT_MAX_EXTERNAL_TOPICS` = 8). Subskrypcja po polaczeniu, retained NIE jest czyszczone,
+  wiadomosci obslugiwane takze przed gotowa sesja (retained przychodzi zaraz po subskrypcji). Blad subskrypcji = sesja niegotowa.
+- `CcRemoteValue`: liczba z cudzego tematu z kontrola swiezosci (`valid(now)`, `value()`, `ageMs(now)`, `setStaleMs`),
+  „brak danych” dla „unknown”/pustego/nie-liczby, po przekroczeniu czasu i gdy zrodlo jest offline (`setSourceOnline`).
+  Odczyt, ktory przyszedl kilka ms po chwili `now` z poczatku obiegu `loop()`, ma wiek 0 (nie jest uznany za stary).
+- `ccSerialBegin(baud)`: usuniete czekanie na polaczenie z komputerem (nie pomagalo); zostaje `setTxTimeoutMs(0)` na natywnym USB.
+- Logi Wi-Fi: co 15 s przy braku polaczenia `Not connected. Status, attempts, SSID length, password length`.
+- README: sekcja o odczytach z innego sterownika; uwaga o powodach resetu (EN = POWERON, USB z IDE = USB).
+- Zweryfikowane na sprzecie: sterownik CO (ESP32-C6) 1.0R i 1.1R z odczytami basenu.
+
+## 1.2.0
+
+Zgodna wstecz z 1.1.0: szkice basenu 5.1R i nawadniania 3.2R kompiluja sie bez zmian i zachowuja sie tak samo
+(pelny zestaw testow 1.1.0 przechodzi bez modyfikacji, poza dostosowaniem atrapy NVS).
+
+**Nowe moduly i funkcje**
+- `CcMqttSession`: polecenia liczbowe i tekstowe. `addCommandTopic(topic, CcCmdKind::Number | Text)`, hooki `onExecuteNumber`,
+  `onExecuteText`. Liczba jest parsowana scisle (tylko cyfry, `.`, `+`, `-`, `e`, `E`; bez przecinka, spacji, `nan`, `inf`);
+  niepoprawne polecenie jest odrzucane i liczone w `droppedCount()`. `parseNumber()` dostepne publicznie.
+- `CcHaDiscovery` / `CcHaEntity`: encja `number` (`hasRange`, `minValue`, `maxValue`, `step`, `mode`), `stateOn`/`stateOff`
+  dla `switch` (bez naduzywania `optimistic`), `precision` (`suggested_display_precision`). Bufor JSON 896 B.
+- `CcJsonWriter`: `kvInt`, `kvNum` (liczby w JSON).
+- `CcSettings`: trwale ustawienia calkowite w NVS (domyslna, zakres, walidacja, zapis tylko przy zmianie i z opoznieniem
+  od ostatniej zmiany, ponawianie po bledzie).
+- `CcCounter`: trwaly licznik z okresowym zapisem (domyslnie co godzine, tylko gdy sie zmienil).
+- `CcSelfDiag`: flagi aplikacyjne `addAppFlag(nazwa)` / `setAppFlag(i, on)`; nazwy trafiaja do „Opisu problemu sterownika”.
+  `mask()` ma teraz 16 bitow (bity 8-15 = flagi aplikacyjne); `onChange` przyjmuje `uint16_t`.
+- `CcOneWire` / `CcDs18b20`: wlasny 1-Wire (OneWire 2.3.8 nie kompiluje sie na ESP32-C6) i nieblokujacy odczyt wielu DS18B20
+  po adresach ROM z CRC; nieprawidlowe: brak impulsu obecnosci, CRC, -127 C, 85 C, poza -55..125 C; licznik kolejnych bledow,
+  wiek odczytu.
+- `ccSerialBegin(baud)`: `Serial.begin` + `setTxTimeoutMs(0)` na plytkach z natywnym USB (bez tego petla stoi ok. 2 s,
+  gdy nikt nie czyta portu).
+
+**Logi**
+- MQTT: `Connecting to broker <host>:<port>...` (B-01).
+- Wi-Fi: SSID przy starcie, `Connected` z adresem IP i RSSI, `Connection lost`, `Disconnected. Reason: <kod> <nazwa>` (B-02;
+  z ograniczeniem czestosci, logowane z `loop()`).
+- Wi-Fi: co 15 s, gdy brak polaczenia: `Not connected. Status, attempts, SSID length, password length` (diagnostyka pustych
+  danych dostepowych; hasla nie sa logowane, tylko ich dlugosc).
+
+**ESP32-C6**
+- `CcReset::reasonText`: USB, JTAG, EFUSE, PWR_GLITCH, CPU_LOCKUP (porownanie liczbowe, dziala tez na starszym IDF);
+  PWR_GLITCH i CPU_LOCKUP traktowane jako nieoczekiwane.
+
+**Narzedzia**
+- `extras/CcSecrets`: wspolny plik z danymi dostepowymi (B-11).
+
+## 1.1.0
+
+Zgodna wstecz z 1.0.0: szkice 5.0R (basen) i 3.1R (nawadnianie) kompiluja sie bez zmian i daja identyczne zachowanie.
+
+**Nowe moduly**
+- `CcMqttSession` - sesja MQTT wspolna dla kontrolerow: polaczenie z LWT (qos 1, retained), czyszczenie retained polecen
+  przed subskrypcja, kolejnosc synchronizacji (stany -> "online" -> gotowosc -> discovery), ponawianie synchronizacji
+  i discovery, licznik reconnectow, kolejka polecen FIFO (rozmiar 12, 1 polecenie na obieg).
+- `CcHaDiscovery` - generyczny builder konfiguracji discovery (sensor, switch, binary_sensor, valve, ...) z blokiem `device`.
+  Projekty nie potrzebuja juz ArduinoJson.
+- `ccAdd...Entry` - pojedyncze encje diagnostyczne (zestawy `ccAdd...Entries` dzialaja jak w 1.0.0),
+  `ccAddMqttEntries` (mqtt_reconnects, dropped_commands), `ccServiceProblemFlag` (publikacja flagi problemu).
+- `CcJsonWriter::kvBool` (prawdziwe wartosci logiczne w JSON).
+
+**Zmiana zachowania wzgledem kodu z 2.2R / 5.0R po przejsciu na CcMqttSession**
+- Polecenie, ktore przyjdzie przed gotowa sesja, jest odrzucane i liczone w `dropped_commands`
+  (wczesniej w nawadnianiu trafialo do kolejki i wykonywalo sie po resynchronizacji).
+- Warunek wykonania polecenia to wylacznie "sesja gotowa".
+- Rozmiar kolejki polecen: 12 (basen mial 8).
+- Czas sesji pochodzi wylacznie z `loop(now, ...)`; pierwsza proba polaczenia nastepuje reconnectIntervalMs po `begin()`.
+
+**Wymagania**: biblioteka PubSubClient (zaleznosc `depends=PubSubClient`).
+
+## 1.0.0
+
+Watchdog, Wi-Fi, OTA, RTC i reset, diagnostyka, self-diagnostyka.

@@ -1,0 +1,35 @@
+#pragma once
+// Atrapa PubSubClient do testow na komputerze: dziennik zdarzen + wstrzykiwanie bledow.
+#include "Arduino.h"
+#include "WiFi.h"
+#include <vector>
+#include <string>
+extern std::vector<std::string> g_mqttLog;
+extern bool g_brokerUp, g_dropConn;
+extern std::string g_failPublishContains;   // publikacje z tematem zawierajacym ten tekst koncza sie niepowodzeniem
+extern bool g_failSubscribe;
+
+struct PubSubClient {
+  bool _c = false;
+  void (*cb)(char*, byte*, unsigned int) = nullptr;
+  PubSubClient(WiFiClient&) {}
+  bool connected() { if (g_dropConn) _c = false; return _c; }
+  bool publish(const char* t, const char* p, bool r = false) {
+    if (!connected()) return false;
+    if (!g_failPublishContains.empty() && std::string(t).find(g_failPublishContains) != std::string::npos) return false;
+    g_mqttLog.push_back(std::string("PUB\t") + t + "\t" + p + "\t" + (r ? "1" : "0")); return true; }
+  bool subscribe(const char* t) { if (g_failSubscribe) return false; g_mqttLog.push_back(std::string("SUB\t") + t); return true; }
+  bool connect(const char* id, const char* user, const char* pass, const char* will, int qos, bool ret, const char* msg) {
+    (void)user; (void)pass;
+    _c = g_brokerUp && !g_dropConn;
+    g_mqttLog.push_back(std::string("CONNECT\t") + id + "\t" + will + "\t" + std::to_string(qos) + "\t" + (ret ? "1" : "0") + "\t" + msg + "\t" + (_c ? "ok" : "fail"));
+    return _c; }
+  void disconnect() { _c = false; g_mqttLog.push_back("DISCONNECT"); }
+  void setServer(const char* s, uint16_t p) { g_mqttLog.push_back(std::string("CFG\tserver\t") + s + ":" + std::to_string(p)); }
+  void setCallback(void (*f)(char*, byte*, unsigned int)) { cb = f; }
+  bool setBufferSize(int n) { g_mqttLog.push_back("CFG\tbuffer\t" + std::to_string(n)); return true; }
+  void setKeepAlive(int n) { g_mqttLog.push_back("CFG\tkeepalive\t" + std::to_string(n)); }
+  void setSocketTimeout(int n) { g_mqttLog.push_back("CFG\tsockettimeout\t" + std::to_string(n)); }
+  int state() { return -2; }
+  bool loop() { return connected(); }
+};

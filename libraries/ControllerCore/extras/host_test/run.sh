@@ -1,0 +1,53 @@
+#!/bin/sh
+# Testy ControllerCore na komputerze (bez ESP32). Wymaga g++ i python3.
+set -e
+cd "$(dirname "$0")"
+SRC="../../src/*.cpp"
+FLAGS="-std=c++17 -Wall -Wextra -DCC_HOST_TEST -Istubs -I../../src -include vector -include string"
+echo "== test_core (watchdog, RTC, self-diag, Wi-Fi, OTA, diagnostyka) =="
+g++ $FLAGS test_core.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_core
+/tmp/cc_test_core
+echo "== test_mqtt (sesja MQTT, kolejka, discovery, encje) =="
+g++ $FLAGS test_mqtt.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_mqtt
+/tmp/cc_test_mqtt
+echo "== test_v12 (nowosci 1.2.0: polecenia liczbowe, number, NVS, flagi, DS18B20) =="
+g++ $FLAGS test_v12.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_v12
+/tmp/cc_test_v12
+echo "== test_v13 (nowosci 1.3.0: tematy zewnetrzne, CcRemoteValue) =="
+g++ $FLAGS test_v13.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_v13
+/tmp/cc_test_v13
+python3 - <<'PY'
+import json
+for line in open('/tmp/cc_ha12.jsonl', encoding='utf-8'):
+    topic, payload = line.rstrip('\n').split('\t', 1)
+    d = json.loads(payload)   # poprawny JSON
+    if '/number/' in topic:
+        assert d['min'] == 20 and d['max'] == 40 and d['step'] == 0.1 and d['mode'] == 'box'
+    if '/switch/' in topic:
+        assert d['state_on'] == 'ON' and 'optimistic' not in d
+print("JSON discovery 1.2.0 OK")
+PY
+python3 - <<'PY'
+import json
+# discovery diagnostyki (test_core)
+n = 0
+for line in open('/tmp/cc_discovery.jsonl', encoding='utf-8'):
+    topic, payload = line.rstrip('\n').split('\t', 1)
+    d = json.loads(payload)
+    assert d['unique_id'].startswith('esp32_kolektor_'), d
+    assert d['device']['identifiers'] == ['esp32_kolektor_controller']
+    n += 1
+print("JSON discovery diagnostyki OK:", n, "payloadow")
+# builder discovery (test_mqtt): poprawny JSON, prawdziwe wartosci logiczne
+m = {}
+for line in open('/tmp/cc_ha.jsonl', encoding='utf-8'):
+    topic, payload = line.rstrip('\n').split('\t', 1)
+    m[topic] = json.loads(payload)
+assert m['homeassistant/switch/kolektor/pompa_piaskowa/config']['optimistic'] is False
+v = m['homeassistant/valve/irrigation_controller_v2_valve_01/config']
+assert v['reports_position'] is False and v['optimistic'] is False and v['device_class'] == 'water'
+assert v['device']['identifiers'] == ['esp32_kolektor_01']
+assert m['homeassistant/sensor/kolektor/temp_przed/config']['unit_of_measurement'] == '°C'
+assert m['homeassistant/sensor/q/config']['name'] == 'Nazwa "w cudzyslowie" i \\ ukosnik'
+print("JSON builder discovery OK:", len(m), "payloadow")
+PY

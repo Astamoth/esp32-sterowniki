@@ -1,0 +1,146 @@
+#include "CcSettings.h"
+#include <Preferences.h>
+
+static void copyName(char* dst, size_t size, const char* src) {
+  size_t n = src ? strlen(src) : 0;
+  if (n >= size) n = size - 1;   // klucze NVS maja maks. 15 znakow
+  memcpy(dst, src ? src : "", n);
+  dst[n] = 0;
+}
+
+// ---------------- CcSettings ----------------
+void CcSettings::begin(const char* nvsNamespace, uint32_t commitDelayMs) {
+  copyName(_ns, sizeof(_ns), nvsNamespace);
+  _delay = commitDelayMs;
+  _count = 0;
+  _writes = _rejected = _errors = 0;
+  _failed = false;
+}
+
+int CcSettings::add(const char* key, int32_t defaultValue, int32_t minValue, int32_t maxValue) {
+  if (!key || _count >= MaxItems || minValue > maxValue || defaultValue < minValue || defaultValue > maxValue) return -1;
+  Item& it = _items[_count];
+  copyName(it.key, sizeof(it.key), key);
+  it.value = it.stored = it.defaultV = defaultValue;
+  it.minV = minValue;
+  it.maxV = maxValue;
+  it.dirty = false;
+  it.changedAt = 0;
+  return _count++;
+}
+
+bool CcSettings::load() {
+  Preferences prefs;
+  if (!prefs.begin(_ns, false)) {
+    CC_LOG("[SETTINGS] NVS open failed; using defaults.\n");
+    return false;
+  }
+  for (uint8_t i = 0; i < _count; i++) {
+    Item& it = _items[i];
+    int32_t v = prefs.getInt(it.key, it.defaultV);
+    if (v < it.minV || v > it.maxV) {   // uszkodzona lub nieaktualna wartosc: wracamy do domyslnej
+      CC_LOG("[SETTINGS] %s out of range (%ld); default used.\n", it.key, (long)v);
+      v = it.defaultV;
+    }
+    it.value = it.stored = v;
+    it.dirty = false;
+  }
+  prefs.end();
+  return true;
+}
+
+bool CcSettings::set(uint8_t i, int32_t value, uint32_t now) {
+  if (i >= _count || !inRange(i, value)) { _rejected++; return false; }
+  Item& it = _items[i];
+  if (value == it.value) return true;
+  it.value = value;
+  it.dirty = (value != it.stored);
+  it.changedAt = now;
+  return true;
+}
+
+bool CcSettings::dirty() const {
+  for (uint8_t i = 0; i < _count; i++) if (_items[i].dirty) return true;
+  return false;
+}
+
+bool CcSettings::commit(uint32_t now) {
+  Preferences prefs;
+  if (!prefs.begin(_ns, false)) { _errors++; _failed = true; _lastFail = now; return false; }
+  bool ok = true;
+  for (uint8_t i = 0; i < _count; i++) {
+    Item& it = _items[i];
+    if (!it.dirty) continue;
+    if (it.value == it.stored) { it.dirty = false; continue; }   // wrocilo do zapisanej: bez zapisu
+    if (prefs.putInt(it.key, it.value) == 0) { ok = false; _errors++; continue; }
+    it.stored = it.value;
+    it.dirty = false;
+    _writes++;
+  }
+  prefs.end();
+  _failed = !ok;
+  _lastFail = now;
+  return ok;
+}
+
+void CcSettings::loop(uint32_t now) {
+  bool due = false;
+  for (uint8_t i = 0; i < _count; i++) {
+    if (_items[i].dirty && now - _items[i].changedAt >= _delay) due = true;
+  }
+  if (!due) return;
+  if (_failed && now - _lastFail < _delay) return;   // po bledzie ponawiamy dopiero po kolejnym opoznieniu
+  commit(now);
+}
+
+bool CcSettings::flush() {
+  if (dirty()) commit(millis());
+  return !dirty();
+}
+
+// ---------------- CcCounter ----------------
+void CcCounter::begin(const char* nvsNamespace, const char* key, uint32_t commitIntervalMs) {
+  copyName(_ns, sizeof(_ns), nvsNamespace);
+  copyName(_key, sizeof(_key), key);
+  _interval = commitIntervalMs;
+  _value = _stored = 0;
+  _dirty = false;
+  _writes = _errors = 0;
+  _lastCommit = millis();
+}
+
+bool CcCounter::load() {
+  Preferences prefs;
+  if (!prefs.begin(_ns, false)) {
+    CC_LOG("[COUNTER] NVS open failed; counter starts at 0.\n");
+    return false;
+  }
+  _value = _stored = prefs.getUInt(_key, 0);
+  prefs.end();
+  _dirty = false;
+  _lastCommit = millis();
+  return true;
+}
+
+bool CcCounter::commit(uint32_t now) {
+  _lastCommit = now;   // takze po bledzie: ponowna proba dopiero po kolejnym okresie
+  if (_value == _stored) { _dirty = false; return true; }
+  Preferences prefs;
+  if (!prefs.begin(_ns, false)) { _errors++; return false; }
+  size_t n = prefs.putUInt(_key, _value);
+  prefs.end();
+  if (n == 0) { _errors++; return false; }
+  _stored = _value;
+  _dirty = false;
+  _writes++;
+  return true;
+}
+
+void CcCounter::loop(uint32_t now) {
+  if (_dirty && now - _lastCommit >= _interval) commit(now);
+}
+
+bool CcCounter::flush() {
+  if (_dirty) commit(millis());
+  return !_dirty;
+}

@@ -1,0 +1,194 @@
+# ControllerCore 1.3.0
+
+Wspólne moduły niezawodności dla kontrolerów ESP32 (Arduino-ESP32 3.x), wydzielone z firmware
+„ESP32 Pool Controller” i „ESP32 10CH Valve Controller”.
+Zakres 1.2.0: **watchdog, Wi-Fi, OTA, RTC i reset, sesja MQTT z kolejką poleceń (ON/OFF, liczby, tekst), discovery HA (w tym `number`), diagnostyka, self-diagnostyka z flagami aplikacyjnymi, ustawienia i liczniki w NVS, czujniki DS18B20, zgodność z ESP32-C6**.
+Jedyna zależność: **PubSubClient** (JSON generowany wewnętrznie, bez ArduinoJson).
+
+## Moduły
+
+| Plik | Klasa / funkcje | Co robi |
+|---|---|---|
+| `CcWatchdog` | `ccWatchdog.begin(ms)`, `feed()` | `esp_task_wdt_reconfigure()` (timeout faktycznie ustawiony), rejestracja zadania loop |
+| `CcWifi` | `begin`, `loop(now)`, `reconnectCount`, `lastDisconnectReason` | Nieblokujący reconnect → pełny restart radia co N prób, bez modem-sleep |
+| `CcOta` | `begin`, `loop`, `spentMs`, `onStart/onEnd/onError` | ArduinoOTA z hasłem (bez hasła OTA wyłączone), karmi watchdoga |
+| `CcReset` | `reasonText`, `isUnexpected`, `incrementBootCount` | Powód resetu i licznik startów w NVS |
+| `CcRtcState` | `begin`, `loop`, `decision`, `value`, `setValue` | Stan wyjść w pamięci RTC, ochrona przed pętlą restartów |
+| `CcSelfDiag` | `beginLoop`, `endLoop`, `active`, `reasonText`, `changed` | Progi heap / bloku / pętli, trend wycieku, histereza |
+| **`CcMqttSession`** | `begin`, `addCommandTopic`, hooki, `loop(now, wifiUp)`, `ready`, `publisher` | Sesja MQTT + kolejka poleceń (1.1.0) |
+| **`CcHaDiscovery`** | `begin`, `build`, `publish`, struktura `CcHaEntity` | Generyczny builder discovery encji HA (1.1.0) |
+| **`CcSettings`**, **`CcCounter`** | `add`, `load`, `get`, `set`, `loop`, `flush` | Trwałe ustawienia i liczniki w NVS, zapis tylko przy zmianie (1.2.0) |
+| **`CcOneWire`**, **`CcDs18b20`** | `begin`, `scan`, `addSensor`, `loop`, `valid`, `value`, `failed` | Własny 1-Wire (działa na ESP32-C6) i nieblokujący odczyt DS18B20 po adresach (1.2.0) |
+| `CcDiagnostics` | `begin`, `add`, `publishDiscovery`, `publishStates`, `publishEntry` | Rejestr encji diagnostycznych HA, niezależny od klienta MQTT |
+| `CcStdEntries.h` | `ccAdd<Nazwa>Entry`, `ccAdd...Entries`, `ccServiceProblemFlag` | Gotowe encje (pojedynczo lub zestawami) i publikacja flagi problemu |
+
+## Sesja MQTT (`CcMqttSession`)
+
+Biblioteka prowadzi połączenie z brokerem i kolejkę poleceń. Projekt podaje tylko pięć hooków:
+
+| Hook | Zadanie projektu |
+|---|---|
+| `onParse(index, payload, length, on&)` | Rozpoznaj format polecenia (ON/OFF, OPEN/CLOSE, ...). `false` = odrzucone (liczone). |
+| `onExecute(index, on)` | Wykonaj polecenie (maks. 1 na obieg `loop()`, FIFO, tylko przy gotowej sesji). |
+| `onSync()` | Opublikuj aktualne stany. `false` = synchronizacja nieudana (sesja niegotowa, ponowienie po `reconnectIntervalMs`). |
+| `onDiscovery()` | Opublikuj discovery. `false` = ponowienie co `discoveryRetryMs`. |
+| `onSessionReady()` | Po udanej synchronizacji (np. publikacja diagnostyki). |
+
+Kolejność po połączeniu: `CONNECT (LWT offline, qos 1, retained)` → wyczyszczenie retained na tematach poleceń →
+subskrypcje → `onSync` → `online` → sesja gotowa → `onDiscovery` → `onSessionReady`.
+
+Zasady:
+- **Polecenie przed gotową sesją jest odrzucane i liczone** (`droppedCount()`), nie czeka w kolejce.
+- Kolejka ma 12 miejsc (`CC_MQTT_QUEUE_SIZE`); po przepełnieniu polecenia są odrzucane i liczone.
+- Po utracie łączności lub Wi-Fi kolejka jest czyszczona.
+- `loop(now, wifiUp)` wywołuj w każdym obiegu, przekazując **czas z początku obiegu** (`now`); sesja nie używa własnego `millis()`.
+- Tematy poleceń: do 16 (`CC_MQTT_MAX_COMMAND_TOPICS`), każdy do 95 znaków (`CC_MQTT_MAX_TOPIC_LEN`). `addCommandTopic()` kopiuje ciąg i zwraca indeks.
+- Jedna instancja `CcMqttSession` w programie.
+
+## Builder discovery (`CcHaDiscovery`)
+
+```cpp
+CcHaDiscovery ha;
+ha.begin(deviceInfo);                       // ta sama struktura CcDeviceInfo co w CcDiagnostics
+CcHaEntity e;
+e.component = "switch"; e.nodeId = "kolektor"; e.objectId = "pompa_piaskowa";   // homeassistant/switch/kolektor/pompa_piaskowa/config
+e.uniqueId = "pompa_piaskowa"; e.name = "Pompa Piaskowa";
+e.stateTopic = "kolektor/state/piaskowa"; e.commandTopic = "kolektor/cmd/piaskowa";
+e.payloadOn = "ON"; e.payloadOff = "OFF"; e.optimistic = 0;                     // false
+ha.publish(e, mqtt.publisher());
+```
+Bez `nodeId` temat ma postać `homeassistant/<component>/<objectId>/config` (np. dla zaworów). Pola `nullptr` są pomijane.
+Dostępne pola: `defaultEntityId`, `payloadOpen/Close`, `stateOpen/Closed`, `reportsPosition`, `deviceClass`, `unit`, `stateClass`, `icon`, `entityCategory`.
+
+## Diagnostyka
+
+Zestawy (jak w 1.0.0): `ccAddSystemEntries`, `ccAddWifiEntries`, `ccAddResetEntries`, `ccAddSelfDiagEntries`, `ccAddMqttEntries`.
+Od 1.1.0 każdą encję można dodać osobno (gdy projekt ma mieć dokładnie określony zestaw): `ccAddUptimeEntry`, `ccAddFreeHeapEntry`,
+`ccAddMinFreeHeapEntry`, `ccAddMaxAllocHeapEntry`, `ccAddWifiReconnectsEntry`, `ccAddWifiRssiEntry`, `ccAddWifiDisconnectReasonEntry`,
+`ccAddResetReasonEntry`, `ccAddBootCountEntry`, `ccAddRestoreDecisionEntry`, `ccAddLoopMaxEntry`, `ccAddProblemReasonEntry`,
+`ccAddProblemEntry`, `ccAddMqttReconnectsEntry`, `ccAddDroppedCommandsEntry`.
+Flaga problemu: w `loop()` po `selfDiag.endLoop()` wywołaj `ccServiceProblemFlag(diag, selfDiag, mqtt.publisher(), mqtt.ready())`.
+
+## Szybki start
+
+Pełny przykład: `examples/BasicController` (jeden przekaźnik, wszystkie moduły). Szkielet:
+
+```cpp
+#include <ControllerCore.h>
+#include <PubSubClient.h>
+
+WiFiClient net; PubSubClient client(net);
+CcMqttSession mqtt(client); CcWifi wifi; CcOta ota; CcRtcState rtc; CcSelfDiag selfDiag; CcDiagnostics diag; CcHaDiscovery ha;
+
+void setup() {
+  pinMode(RELAY, OUTPUT); digitalWrite(RELAY, LOW);   // stan bezpieczny NAJPIERW
+  CcReset::incrementBootCount();
+  rtc.begin();                                         // przed pierwszym setValue()
+  ccWatchdog.begin(15000);
+  // wifi.begin(), ota.begin(), selfDiag.begin(), diag.begin()/ha.begin(), ccAdd...Entries(),
+  // mqtt.begin(), mqtt.addCommandTopic(), mqtt.onParse/onExecute/onSync/onDiscovery/onSessionReady
+}
+
+void loop() {
+  selfDiag.beginLoop();
+  unsigned long now = millis();
+  wifi.loop(now); ota.loop(); rtc.loop();
+  mqtt.loop(now, wifi.connected());
+  // ... logika projektu ...
+  selfDiag.endLoop(ota.spentMs());
+  ccServiceProblemFlag(diag, selfDiag, mqtt.publisher(), mqtt.ready());
+  ccWatchdog.feed();
+}
+```
+
+## Zasady wspólne
+
+- **Jedna instancja** `CcWifi`, `CcRtcState` i `CcMqttSession` w programie.
+- `rtc.begin()` wywołuj **raz, na początku `setup()`**, przed pierwszym `setValue()`.
+- Decyzje po resecie: `POWERON` / reset EN → `ColdStart`; `PANIC`, `WDT`, `BROWNOUT`, `SOFTWARE` → `Restore`; 3. awaryjny restart z rzędu → `CrashLoop`.
+- Ciągi znaków w `CcEntry`, `CcDeviceInfo` i `CcHaEntity` muszą żyć do końca wywołania (zwykle literały).
+- Logi biblioteki po angielsku (`[WDT]`, `[WIFI]`, `[OTA]`, `[RTC]`, `[SELFDIAG]`, `[MQTT]`, `[HA]`). Wyciszenie: `#define CC_LOG(...)` przed `#include <ControllerCore.h>`.
+- Nazwy encji w HA są domyślnie po polsku (`CcStdNames`) i można je nadpisać.
+
+## Migracja szkiców na 1.1.0
+
+Szkice 5.0R i 3.1R działają bez zmian. Aby przejść na `CcMqttSession` i `CcHaDiscovery`:
+
+| W szkicu | W bibliotece |
+|---|---|
+| `enqueueCommand` / `mqttCallback` / `processCommandQueue` / `clearCommandQueue` | `onParse` + `onExecute` + `mqtt.clearQueue()` |
+| `reconnectMQTT` / `synchronizeMqttSession` / `maintainMqttSession` / `trackMqttEvents` | `mqtt.loop(now, wifi.connected())` + `onSync` / `onDiscovery` / `onSessionReady` |
+| `clearRetainedCommands` / `subscribe...Topics` | `mqtt.addCommandTopic()` (wykonywane automatycznie) |
+| Własne wpisy `mqtt_reconnects`, `dropped_commands` | `ccAddMqttEntries(diag, mqtt)` |
+| `serviceSelfDiagnostics()` | `ccServiceProblemFlag(...)` |
+| `publishDiscoveryEntity` / blok discovery z ArduinoJson | `CcHaEntity` + `ha.publish(e, mqtt.publisher())` |
+
+Zmiany zachowania opisano w `CHANGELOG.md` (polecenie przed gotową sesją jest odrzucane; kolejka 12).
+
+## Testy na komputerze
+
+`sh extras/host_test/run.sh` kompiluje bibliotekę z atrapami API ESP32 i uruchamia dwa zestawy testów:
+- `test_core`: watchdog (reconfigure vs init), decyzje RTC, progi i histereza self-diagnostyki, trend wycieku, eskalacja Wi-Fi, OTA, diagnostyka;
+- `test_mqtt`: kolejność połączenia (LWT, retained, subskrypcje, hooki), kolejka i odrzucanie poleceń, utrata łączności i reconnect,
+  błędy synchronizacji i discovery, builder discovery (poprawny JSON, wartości logiczne), pojedyncze encje diagnostyczne.
+
+Wymaga `g++` i `python3`. Testy nie zastępują próby na prawdziwym ESP32.
+
+
+## Nowości w 1.3.0: odczyty z innego sterownika
+
+```cpp
+CcRemoteValue airTemp(120000);                       // dane starsze niz 2 min = brak danych
+int tTemp = mqtt.addExternalTopic("kolektor/aht/temp");
+int tStat = mqtt.addExternalTopic("kolektor/status");   // dostepnosc zrodla (online/offline)
+mqtt.onExternal([&](uint8_t i, const uint8_t* p, unsigned n) {
+  if (i == tTemp) airTemp.onPayload(p, n, millis());
+  else if (i == tStat) airTemp.setSourceOnline(CcMqttSession::payloadEquals(p, n, "online"));
+});
+// przy rysowaniu: if (airTemp.valid(millis())) pokaz(airTemp.value()); else pokaz("--");
+```
+
+Uprawnienia: użytkownik MQTT sterownika musi mieć prawo odczytu tych tematów.
+
+## Nowości w 1.2.0 (skrót; szczegóły w CHANGELOG)
+
+**Polecenia liczbowe.** `mqtt.addCommandTopic("co/setpoint/set", CcCmdKind::Number)` + `mqtt.onExecuteNumber([](uint8_t i, float v){...})`.
+Walidację zakresu robi projekt, najwygodniej przez `CcSettings::set()` (zwraca `false` poza zakresem).
+
+**Encja `number` w HA:** `e.component = "number"; e.hasRange = true; e.minValue = 20; e.maxValue = 40; e.step = 0.1f; e.mode = "box";`.
+
+**Ustawienia w NVS:** `settings.begin("co"); int k = settings.add("on_temp", 300, 200, 400); settings.load();` (wartości całkowite,
+np. dziesiąte części stopnia). `settings.loop(now)` w `loop()`; zapis następuje po 10 s od ostatniej zmiany i tylko gdy wartość inna niż zapisana.
+
+**Flagi aplikacyjne w self-diagnostyce:** `int kFail = selfDiag.addAppFlag("SENSOR_FAIL"); selfDiag.setAppFlag(kFail, true);`.
+Flaga zapala „Problem sterownika” i dopisuje nazwę do opisu; push z automatyzacji B-14 działa bez zmian.
+
+**DS18B20:** `CcOneWireGpio bus; bus.begin(2); CcDs18b20 ds; ds.begin(bus); ds.scan(); int s = ds.addSensor(rom); ds.loop(now);`.
+Odczyt jest nieblokujący (start konwersji co 5 s, odczyt po 800 ms; pojedyncza transakcja ok. 10–15 ms). Role czujników przypisuj po adresach ROM.
+
+**Powód resetu:** reset przyciskiem EN jest na ESP32 widoczny jako POWERON (sprzętowo nie do odróżnienia od włączenia zasilania); reset z Arduino IDE przez USB to „USB”. Na ESP32-C6 pierwsze sekundy logu po resecie mogą nie dotrzeć do monitora Arduino IDE (otwiera port ponownie); nie jest to błąd działania.
+
+**Serial na płytkach z natywnym USB (ESP32-C6, S3):** zamiast `Serial.begin()` używaj `ccSerialBegin(115200)`.
+W Arduino IDE ustaw **USB CDC On Boot: Enabled**, inaczej `Serial` nie wypisuje przez port USB. Otwarcie i zamknięcie monitora portu resetuje płytkę
+(w diagnostyce powód resetu `USB`).
+
+**Schemat partycji:** dla firmware z OTA wybierz schemat z dwiema partycjami aplikacji i wystarczającym rozmiarem
+(np. „Minimal SPIFFS (1.9MB APP with OTA)”; domyślny „Default 4MB with spiffs” jest za ciasny dla firmware z wyświetlaczem); firmware z LovyanGFX zajmuje znacznie więcej niż sterowniki bez wyświetlacza.
+
+## Instalacja i aktualizacja biblioteki (B-03)
+
+Arduino IDE 2.x przy instalacji z ZIP **nie nadpisuje** istniejącej wersji biblioteki o tej samej nazwie.
+Przed instalacją 1.2.0 **usuń folder `Dokumenty/Arduino/libraries/ControllerCore`** (zamknij IDE), potem zainstaluj ZIP
+(Szkic → Dołącz bibliotekę → Dodaj bibliotekę .ZIP) i uruchom IDE ponownie. Wersję w logu sprawdzisz po `CC_VERSION`.
+
+## OTA bez mDNS (B-20)
+
+Jeśli nazwa `esp32-xxx.local` nie jest widoczna (częste w Windows), wgrywaj po adresie IP:
+- Arduino IDE: port sieciowy bywa niewidoczny; użyj narzędzia `espota.py` z pakietu esp32: `python espota.py -i 192.168.1.50 -p 3232 -a HASLO_OTA -f plik.bin`.
+- PlatformIO: `upload_protocol = espota`, `upload_port = 192.168.1.50`, `upload_flags = --auth=HASLO_OTA`.
+- Zarezerwuj w routerze stały adres IP (rezerwacja DHCP) dla każdego sterownika, wtedy adres się nie zmienia.
+
+## CcSecrets (B-11)
+
+Wspólny plik z danymi Wi-Fi, MQTT i hasłem OTA dla wszystkich kontrolerów: `extras/CcSecrets/` (skopiuj folder `CcSecrets` do `Dokumenty/Arduino/libraries/`,
+uzupełnij `src/CcSecrets.h`). Szkice używają `CC_WIFI_SSID`, `CC_MQTT_SERVER` itd. Instrukcja w `extras/CcSecrets/README.md`.

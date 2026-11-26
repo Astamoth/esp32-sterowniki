@@ -1,0 +1,19 @@
+name: Testy
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Testy biblioteki ControllerCore (na komputerze)
+        run: bash libraries/ControllerCore/extras/host_test/run.sh
+      - name: Test logiki pompy CO
+        run: |
+          g++ -std=c++17 -Wall -Wextra -I firmware/esp32_co_controller tests/co_pump_logic/test_CoPumpLogic.cpp -o /tmp/co_logic_test
+          /tmp/co_logic_test
+      - name: Budowanie paczek ZIP
+        run: tools/build_zips.sh

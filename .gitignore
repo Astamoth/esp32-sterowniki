@@ -1,0 +1,19 @@
+# Prawdziwe dane dostepowe NIGDY nie trafiaja do repozytorium.
+# Wlasny CcSecrets.h zyje tylko w Dokumenty/Arduino/libraries/CcSecrets/ na komputerze.
+# Szablon jest w templates/CcSecrets/.
+libraries/CcSecrets/
+**/secrets.h
+*.secret
+
+# Wyniki budowania
+dist/
+build/
+*.zip
+*.bin
+*.elf
+
+# Edytory i system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

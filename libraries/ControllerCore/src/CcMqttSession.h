@@ -1,0 +1,141 @@
+#pragma once
+#include "CcConfig.h"
+#include "CcDiagnostics.h"   // CcPublishFn
+#include <PubSubClient.h>
+
+#ifndef CC_MQTT_QUEUE_SIZE
+#define CC_MQTT_QUEUE_SIZE 12          // rozmiar kolejki polecen (wspolny dla wszystkich kontrolerow)
+#endif
+#ifndef CC_MQTT_MAX_COMMAND_TOPICS
+#define CC_MQTT_MAX_COMMAND_TOPICS 16  // maks. liczba tematow polecen
+#endif
+#ifndef CC_MQTT_MAX_TOPIC_LEN
+#define CC_MQTT_MAX_TOPIC_LEN 96       // maks. dlugosc tematu polecenia (z zerem konczacym)
+#endif
+
+#ifndef CC_MQTT_MAX_EXTERNAL_TOPICS
+#define CC_MQTT_MAX_EXTERNAL_TOPICS 8  // 1.3.0: maks. liczba tematow zewnetrznych tylko do odczytu
+#endif
+
+#ifndef CC_MQTT_TEXT_MAX
+#define CC_MQTT_TEXT_MAX 24            // 1.2.0: maks. dlugosc polecenia tekstowego (z zerem konczacym)
+#endif
+
+// 1.2.0: rodzaj polecenia na danym temacie. Bool = jak dotad (onParse + onExecute).
+// Number = liczba zmiennoprzecinkowa (kropka dziesietna), Text = krotki tekst bez znakow sterujacych.
+enum class CcCmdKind : uint8_t { Bool = 0, Number = 1, Text = 2 };
+
+struct CcMqttConfig {
+  const char* server = "";
+  uint16_t port = 1883;
+  const char* clientId = "esp32-controller";
+  const char* user = nullptr;          // przekazywane do PubSubClient bez zmian (nullptr = anonimowo)
+  const char* password = nullptr;
+  const char* availabilityTopic = "device/status";   // LWT "offline" (qos 1, retained) i "online" po synchronizacji
+  uint16_t bufferSize = 1024;
+  uint16_t keepAliveSec = 30;
+  uint16_t socketTimeoutSec = 2;
+  uint32_t reconnectIntervalMs = 5000;   // odstep prob polaczenia i ponowienia synchronizacji
+  uint32_t discoveryRetryMs = 30000;     // odstep ponowien discovery
+};
+
+// Sesja MQTT wspolna dla kontrolerow: polaczenie z LWT, czyszczenie retained polecen przed subskrypcja,
+// kolejnosc synchronizacji, ponawianie discovery, licznik reconnectow oraz kolejka polecen (FIFO, 1 polecenie na obieg).
+//
+// Polecenie = { indeks tematu, wlacz/wylacz }. Format payloadu (ON/OFF, OPEN/CLOSE, ...) i wykonanie
+// dostarcza projekt przez hooki onParse() i onExecute().
+// Polecenia przed gotowa sesja sa ODRZUCANE i liczone (dropped). Wykonanie wymaga gotowej sesji.
+// Tylko JEDNA instancja w programie.
+class CcMqttSession {
+ public:
+  using ParseFn = std::function<bool(uint8_t index, const uint8_t* payload, unsigned int length, bool& on)>;
+  using ExecuteFn = std::function<void(uint8_t index, bool on)>;
+  using ExecuteNumberFn = std::function<void(uint8_t index, float value)>;   // 1.2.0
+  using ExecuteTextFn = std::function<void(uint8_t index, const char* text)>; // 1.2.0
+  using ExternalFn = std::function<void(uint8_t index, const uint8_t* payload, unsigned int length)>;   // 1.3.0
+  using BoolFn = std::function<bool()>;
+  using VoidFn = std::function<void()>;
+
+  explicit CcMqttSession(PubSubClient& client) : _client(client) {}
+
+  void begin(const CcMqttConfig& cfg);
+  int addCommandTopic(const char* topic, CcCmdKind kind = CcCmdKind::Bool);   // zwraca indeks (0..) albo -1; wywolaj po begin(), przed loop()
+
+  // 1.3.0: temat zewnetrzny tylko do odczytu (np. odczyty z innego sterownika). Subskrypcja po polaczeniu, retained NIE jest
+  // czyszczone. Wiadomosci trafiaja do onExternal(index, payload, length) takze przed gotowa sesja (retained przychodzi zaraz
+  // po subskrypcji). Zwraca indeks (0..) albo -1; wywolaj po begin(), przed loop().
+  int addExternalTopic(const char* topic);
+  void onExternal(ExternalFn fn) { _external = fn; }
+
+  // Hooki projektu
+  void onParse(ParseFn fn) { _parse = fn; }        // false = polecenie odrzucone (liczone)
+  void onExecute(ExecuteFn fn) { _execute = fn; }  // wywolywane maks. raz na obieg loop(), tylko gdy sesja gotowa
+  void onExecuteNumber(ExecuteNumberFn fn) { _executeNumber = fn; }   // polecenia Number (poprawnie sparsowana, skonczona liczba)
+  void onExecuteText(ExecuteTextFn fn) { _executeText = fn; }         // polecenia Text
+  void onSync(BoolFn fn) { _sync = fn; }           // opublikuj aktualne stany; false = synchronizacja nieudana (ponowienie)
+  void onDiscovery(BoolFn fn) { _discovery = fn; } // opublikuj discovery; false = ponowienie co discoveryRetryMs
+  void onSessionReady(VoidFn fn) { _ready = fn; }  // po udanej synchronizacji i probie discovery (np. publikacja diagnostyki)
+
+  void loop(uint32_t now, bool wifiUp);            // wywoluj w kazdym obiegu loop(); przekaz czas z poczatku obiegu
+
+  bool connected() { return _client.connected(); }
+  bool ready() const { return _sessionReady; }
+  uint32_t reconnectCount() const { return _reconnects; }   // udane reconnecty (pierwsze polaczenie nie jest liczone)
+  uint32_t droppedCount() const { return _dropped; }
+  uint8_t queueCount() const { return _count; }
+  static constexpr uint8_t queueSize() { return (uint8_t)CC_MQTT_QUEUE_SIZE; }
+  void clearQueue();
+
+  bool publish(const char* topic, const char* payload, bool retain = true);  // z logiem bledu
+  CcPublishFn publisher();                                                    // dla CcDiagnostics / CcHaDiscovery
+
+  // Pomocnicze dla hookow onParse()
+  static bool payloadEquals(const uint8_t* payload, unsigned int length, const char* expected);
+  static bool payloadEqualsIgnoreCase(const uint8_t* payload, unsigned int length, const char* expected);
+  static bool parseNumber(const uint8_t* payload, unsigned int length, float& out);   // 1.2.0: scisle (tylko cyfry . + - e E)
+
+ private:
+  struct Command { uint8_t index; uint8_t kind; bool on; float number; char text[CC_MQTT_TEXT_MAX]; };
+
+  static void onMessageStatic(char* topic, uint8_t* payload, unsigned int length);
+  void onMessage(char* topic, uint8_t* payload, unsigned int length);
+  bool enqueue(const Command& c);
+  void processQueue();
+  void trackEvents();
+  bool clearRetainedCommands();
+  bool subscribeCommandTopics();
+  bool subscribeExternalTopics();
+  bool synchronize();
+  void reconnect();
+  void maintain(uint32_t now);
+
+  static CcMqttSession* s_instance;
+
+  PubSubClient& _client;
+  CcMqttConfig _cfg;
+  char _topics[CC_MQTT_MAX_COMMAND_TOPICS][CC_MQTT_MAX_TOPIC_LEN];
+  uint8_t _kinds[CC_MQTT_MAX_COMMAND_TOPICS] = {0};
+  uint8_t _topicCount = 0;
+  char _extTopics[CC_MQTT_MAX_EXTERNAL_TOPICS][CC_MQTT_MAX_TOPIC_LEN];
+  uint8_t _extCount = 0;
+  ExternalFn _external;
+  Command _queue[CC_MQTT_QUEUE_SIZE];
+  uint8_t _head = 0, _tail = 0, _count = 0;
+
+  ParseFn _parse;
+  ExecuteFn _execute;
+  ExecuteNumberFn _executeNumber;
+  ExecuteTextFn _executeText;
+  BoolFn _sync, _discovery;
+  VoidFn _ready;
+
+  bool _sessionReady = false;
+  bool _discoveryPending = false;
+  bool _wasConnected = false;
+  bool _connectedOnce = false;
+  uint32_t _nowMs = 0;                 // czas z ostatniego loop(now) - jedyne zrodlo czasu sesji
+  uint32_t _lastReconnect = 0;
+  uint32_t _lastDiscoveryAttempt = 0;
+  uint32_t _reconnects = 0;
+  uint32_t _dropped = 0;
+};

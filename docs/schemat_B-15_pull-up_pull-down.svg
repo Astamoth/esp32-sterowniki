@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 1040" width="980" height="1040" font-family="Helvetica, Arial, sans-serif" font-size="14" xmlns:c2pa="http://c2pa.org/manifest">
+<title>B-15: rezystory pull-down i pull-up na wejsciach modulow przekaznikow</title>
+<rect width="980" height="1040" fill="#ffffff"/>
+<text x="30" y="32" text-anchor="start" font-weight="bold" font-size="18" fill="#111827">A. Basen: modul przekaznikow aktywny HIGH (HIGH = pompa ON)</text>
+<text x="30" y="54" text-anchor="start" font-weight="normal" font-size="14" fill="#374151">Rezystory pull-down 10 kΩ: po resecie wejscie modulu jest trzymane na LOW, czyli pompa OFF</text>
+<rect x="40" y="90" width="170" height="150" rx="6" fill="#e8f0fe" stroke="#1f2937" stroke-width="2"/>
+<text x="125" y="115" text-anchor="middle" font-weight="bold" font-size="16" fill="#111827">ESP32</text>
+<text x="200" y="150" text-anchor="end" font-weight="normal" font-size="14" fill="#111827">GPIO25</text>
+<path d="M 210 145 H 560" stroke="#1f2937" stroke-width="2" fill="none"/>
+<text x="200" y="210" text-anchor="end" font-weight="normal" font-size="14" fill="#111827">GPIO26</text>
+<path d="M 210 205 H 393 A 7 7 0 0 1 407 205 H 560" stroke="#1f2937" stroke-width="2" fill="none"/>
+<rect x="560" y="90" width="230" height="150" rx="6" fill="#e9f7ef" stroke="#1f2937" stroke-width="2"/>
+<text x="675" y="115" text-anchor="middle" font-weight="bold" font-size="14" fill="#111827">Modul przekaznikow</text>
+<text x="675" y="133" text-anchor="middle" font-weight="normal" font-size="13" fill="#374151">(aktywny HIGH)</text>
+<text x="572" y="150" text-anchor="start" font-weight="normal" font-size="14" fill="#111827">IN1</text>
+<text x="572" y="210" text-anchor="start" font-weight="normal" font-size="14" fill="#111827">IN2</text>
+<text x="800" y="150" text-anchor="start" font-weight="normal" font-size="13" fill="#111827">→ stycznik pompy</text>
+<text x="800" y="167" text-anchor="start" font-weight="normal" font-size="13" fill="#111827">   piaskowej</text>
+<text x="800" y="210" text-anchor="start" font-weight="normal" font-size="13" fill="#111827">→ stycznik pompy</text>
+<text x="800" y="227" text-anchor="start" font-weight="normal" font-size="13" fill="#111827">   obiegowej</text>
+<circle cx="400" cy="145" r="4" fill="#1f2937"/>
+<line x1="400" y1="145" x2="400" y2="300" stroke="#1f2937" stroke-width="2" fill="none"/>
+<rect x="392" y="235" width="16" height="28" fill="#fff7e6" stroke="#1f2937" stroke-width="2"/>
+<text x="416" y="254" text-anchor="start" font-weight="normal" font-size="13" fill="#92400e">10 kΩ</text>
+<circle cx="480" cy="205" r="4" fill="#1f2937"/>
+<line x1="480" y1="205" x2="480" y2="300" stroke="#1f2937" stroke-width="2" fill="none"/>
+<rect x="472" y="235" width="16" height="28" fill="#fff7e6" stroke="#1f2937" stroke-width="2"/>
+<text x="496" y="254" text-anchor="start" font-weight="normal" font-size="13" fill="#92400e">10 kΩ</text>
+<line x1="400" y1="300" x2="480" y2="300" stroke="#1f2937" stroke-width="2" fill="none"/>
+<circle cx="400" cy="300" r="4" fill="#1f2937"/>
+<circle cx="480" cy="300" r="4" fill="#1f2937"/>
+<line x1="440" y1="300" x2="440" y2="310" stroke="#1f2937" stroke-width="2" fill="none"/>
+<line x1="422" y1="310" x2="458" y2="310" stroke="#1f2937" stroke-width="2" fill="none"/>
+<line x1="428" y1="316" x2="452" y2="316" stroke="#1f2937" stroke-width="2" fill="none"/>
+<line x1="434" y1="322" x2="446" y2="322" stroke="#1f2937" stroke-width="2" fill="none"/>
+<text x="440" y="348" text-anchor="middle" font-weight="normal" font-size="13" fill="#374151">GND (wspolna masa ESP32 i modulu)</text>
+<text x="30" y="400" text-anchor="start" font-weight="bold" font-size="18" fill="#111827">B. Nawadnianie: modul przekaznikow aktywny LOW (LOW = zawor otwarty)</text>
+<text x="30" y="422" text-anchor="start" font-weight="normal" font-size="14" fill="#374151">Rezystory pull-up 10 kΩ do 3,3 V: po resecie wejscie jest trzymane na HIGH, czyli zawor zamkniety</text>
+<rect x="40" y="540" width="170" height="260" rx="6" fill="#e8f0fe" stroke="#1f2937" stroke-width="2"/>
+<text x="125" y="565" text-anchor="middle" font-weight="bold" font-size="16" fill="#111827">ESP32</text>
+<text x="200" y="600" text-anchor="end" font-weight="normal" font-size="14" fill="#111827">GPIO22</text>
+<path d="M 210 595 H 433 A 7 7 0 0 1 447 595 H 473 A 7 7 0 0 1 487 595 H 560" stroke="#1f2937" stroke-width="2" fill="none"/>
+<text x="200" y="660" text-anchor="end" font-weight="normal" font-size="14" fill="#111827">GPIO23</text>
+<path d="M 210 655 H 473 A 7 7 0 0 1 487 655 H 560" stroke="#1f2937" stroke-width="2" fill="none"/>
+<text x="200" y="720" text-anchor="end" font-weight="normal" font-size="14" fill="#111827">GPIO25</text>
+<path d="M 210 715 H 560" stroke="#1f2937" stroke-width="2" fill="none"/>
+<text x="125" y="760" text-anchor="middle" font-weight="normal" font-size="12" fill="#374151">kanaly 4-10: GPIO26, 27, 18,</text>
+<text x="125" y="776" text-anchor="middle" font-weight="normal" font-size="12" fill="#374151">19, 21, 4, 13 (ten sam uklad)</text>
+<rect x="560" y="540" width="230" height="260" rx="6" fill="#e9f7ef" stroke="#1f2937" stroke-width="2"/>
+<text x="675" y="565" text-anchor="middle" font-weight="bold" font-size="14" fill="#111827">Modul przekaznikow 10x</text>
+<text x="675" y="583" text-anchor="middle" font-weight="normal" font-size="13" fill="#374151">(aktywny LOW)</text>
+<text x="572" y="600" text-anchor="start" font-weight="normal" font-size="14" fill="#111827">IN1</text>
+<text x="572" y="660" text-anchor="start" font-weight="normal" font-size="14" fill="#111827">IN2</text>
+<text x="572" y="720" text-anchor="start" font-weight="normal" font-size="14" fill="#111827">IN3</text>
+<text x="800" y="600" text-anchor="start" font-weight="normal" font-size="13" fill="#111827">→ zawor 1 (24 V AC)</text>
+<text x="800" y="660" text-anchor="start" font-weight="normal" font-size="13" fill="#111827">→ zawor 2 (24 V AC)</text>
+<text x="800" y="720" text-anchor="start" font-weight="normal" font-size="13" fill="#111827">→ zawor 3 (24 V AC)</text>
+<text x="675" y="770" text-anchor="middle" font-weight="normal" font-size="12" fill="#374151">IN4...IN10: identycznie</text>
+<circle cx="400" cy="595" r="4" fill="#1f2937"/>
+<line x1="400" y1="595" x2="400" y2="495" stroke="#1f2937" stroke-width="2" fill="none"/>
+<circle cx="440" cy="655" r="4" fill="#1f2937"/>
+<line x1="440" y1="655" x2="440" y2="495" stroke="#1f2937" stroke-width="2" fill="none"/>
+<circle cx="480" cy="715" r="4" fill="#1f2937"/>
+<line x1="480" y1="715" x2="480" y2="495" stroke="#1f2937" stroke-width="2" fill="none"/>
+<rect x="392" y="509" width="16" height="28" fill="#fff7e6" stroke="#1f2937" stroke-width="2"/>
+<rect x="432" y="509" width="16" height="28" fill="#fff7e6" stroke="#1f2937" stroke-width="2"/>
+<rect x="472" y="509" width="16" height="28" fill="#fff7e6" stroke="#1f2937" stroke-width="2"/>
+<text x="496" y="528" text-anchor="start" font-weight="normal" font-size="13" fill="#92400e">10 kΩ</text>
+<line x1="400" y1="495" x2="480" y2="495" stroke="#1f2937" stroke-width="2" fill="none"/>
+<circle cx="400" cy="495" r="4" fill="#1f2937"/>
+<circle cx="440" cy="495" r="4" fill="#1f2937"/>
+<circle cx="480" cy="495" r="4" fill="#1f2937"/>
+<line x1="440" y1="495" x2="440" y2="485" stroke="#1f2937" stroke-width="2" fill="none"/>
+<line x1="426" y1="485" x2="454" y2="485" stroke="#1f2937" stroke-width="2" fill="none"/>
+<text x="440" y="479" text-anchor="middle" font-weight="bold" font-size="14" fill="#b91c1c">+3,3 V (pin 3V3 plytki ESP32)</text>
+<rect x="30" y="855" width="920" height="185" rx="6" fill="#fff7ed" stroke="#1f2937" stroke-width="2"/>
+<text x="46" y="881" text-anchor="start" font-weight="bold" font-size="15" fill="#111827">Uwagi</text>
+<text x="46" y="907" text-anchor="start" font-weight="normal" font-size="13" fill="#111827">• Rezystor montuj przy wejsciu IN modulu (krotkie przewody), po jednym na kanal. Zasilanie modulu bez zmian.</text>
+<text x="46" y="929" text-anchor="start" font-weight="normal" font-size="13" fill="#111827">• 3,3 V to poziom, ktory firmware ustawia dla zaworu zamknietego (HIGH), wiec po resecie modul dziala jak zwykle.</text>
+<text x="46" y="951" text-anchor="start" font-weight="normal" font-size="13" fill="#111827">• NIE podciagaj do 5 V: wejscia ESP32 znosza maks. ok. 3,6 V.</text>
+<text x="46" y="973" text-anchor="start" font-weight="normal" font-size="13" fill="#111827">• Obciazenie 3V3: 10 kanalow x 0,33 mA = 3,3 mA, pomijalne dla stabilizatora plytki.</text>
+<text x="46" y="995" text-anchor="start" font-weight="normal" font-size="13" fill="#111827">• Luk na przewodzie oznacza przeciecie BEZ polaczenia; polaczenia oznaczaja kropki.</text>
+<text x="46" y="1017" text-anchor="start" font-weight="normal" font-size="13" fill="#111827">• Przed podlaczeniem 24 V AC / 230 V sprawdz na biegu jalowym: reset ESP (przycisk EN) nie moze zalaczac przekaznikow.</text>
+<metadata><c2pa:manifest>AAAWgmp1bWIAAAAeanVtZGMycGEAEQAQgAAAqgA4m3EDYzJwYQAAABZcanVtYgAAAEdqdW1kYzJtYQARABCAAACqADibcQN1cm46YzJwYTplNjdjYjQxMy00NGJmLTRjN2UtOTJkZi1mYzQ1MzFjYWYyYjgAAAADl2p1bWIAAAApanVtZGMyYXMAEQAQgAAAqgA4m3EDYzJwYS5hc3NlcnRpb25zAAAAALxqdW1iAAAARGp1bWRjYm9yABEAEIAAAKoAOJtxE2MycGEuaW5ncmVkaWVudC52MwAAAAAYYzJzaGLNWbHbW6HEFec5AAn4O7UAAABwY2JvcqNpZGM6Zm9ybWF0bWltYWdlL3N2Zyt4bWxqaW5zdGFuY2VJRHgseG1wOmlpZDpmZWMxMDMzMC1kODY2LTQyMGMtYmMxMi0zNDk0NDFkOWFiNTVscmVsYXRpb25zaGlwaHBhcmVudE9mAAAB4mp1bWIAAABBanVtZGNib3IAEQAQgAAAqgA4m3ETYzJwYS5hY3Rpb25zLnYyAAAAABhjMnNoH1OOBJgucYpRuxYwRLosmgAAAZljYm9yomdhY3Rpb25zgqJmYWN0aW9ua2MycGEub3BlbmVkanBhcmFtZXRlcnOha2luZ3JlZGllbnRzgaJjdXJseC1zZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmluZ3JlZGllbnQudjNkaGFzaFgg79/GUC5yzZXF9iswrqP4mMSOTc4nKtzOZJ9Y7D/Qd4CkZmFjdGlvbngdY29tLmFudGhyb3BpYy5jbGF1ZGUucHJvdmlkZWRqcGFyYW1ldGVyc6F4H2NvbS5hbnRocm9waWMub3JpZ2luLWNvbmZpZGVuY2VndW5rbm93bmtkZXNjcmlwdGlvbnhmQ2xhdWRlIHByb3ZpZGVkIHRoaXMgZmlsZSBhdCB0aGUgcmVxdWVzdCBvZiBhIHVzZXIgYW5kIG1heSBoYXZlIGNyZWF0ZWQgb3IgbW9kaWZpZWQgdGhlIGZpbGUgY29udGVudHMubXNvZnR3YXJlQWdlbnShZG5hbWVmQ2xhdWRlcmFsbEFjdGlvbnNJbmNsdWRlZPUAAADIanVtYgAAAEBqdW1kY2JvcgARABCAAACqADibcRNjMnBhLmhhc2guZGF0YQAAAAAYYzJzaB9R2rISpqgafzht98y4TR0AAACAY2JvcqVjYWxnZnNoYTI1NmNwYWRMAAAAAAAAAAAAAAAAZGhhc2hYIMosXZfP1mgKXdn3I7DkaMUu6OL40cpp9HvT0x19MY0SZG5hbWVuanVtYmYgbWFuaWZlc3RqZXhjbHVzaW9uc4GiZXN0YXJ0GSMnZmxlbmd0aBkeBAAAAj5qdW1iAAAAJ2p1bWRjMmNsABEAEIAAAKoAOJtxA2MycGEuY2xhaW0udjIAAAACD2Nib3KlY2FsZ2ZzaGEyNTZpc2lnbmF0dXJleE1zZWxmI2p1bWJmPS9jMnBhL3VybjpjMnBhOmU2N2NiNDEzLTQ0YmYtNGM3ZS05MmRmLWZjNDUzMWNhZjJiOC9jMnBhLnNpZ25hdHVyZWppbnN0YW5jZUlEeCx4bXA6aWlkOjVlNDM4NWVhLTI2M2EtNDU1Mi1iMTM4LTI3ZGIzMTE0NDY3NnJjcmVhdGVkX2Fzc2VydGlvbnODomN1cmx4LXNlbGYjanVtYmY9YzJwYS5hc3NlcnRpb25zL2MycGEuaW5ncmVkaWVudC52M2RoYXNoWCDv38ZQLnLNlcX2KzCuo/iYxI5Nzicq3M5kn1jsP9B3gKJjdXJseCpzZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmFjdGlvbnMudjJkaGFzaFggj2hlxS12AB41E6i/SosR2PIbYmt5UV8SLrkfVWhy6ESiY3VybHgpc2VsZiNqdW1iZj1jMnBhLmFzc2VydGlvbnMvYzJwYS5oYXNoLmRhdGFkaGFzaFggH/uYLZN3PNjae0t0UEQ3EZqVyt7bK2IxJHj7rnNHn010Y2xhaW1fZ2VuZXJhdG9yX2luZm+jZG5hbWVvQW50aHJvcGljIEZpbGVzZ3ZlcnNpb25lMS4wLjBrc3BlY1ZlcnNpb25lMi40LjAAABA4anVtYgAAAChqdW1kYzJjcwARABCAAACqADibcQNjMnBhLnNpZ25hdHVyZQAAABAIY2JvctKEWQISogEmGCFZAgowggIGMIIBjaADAgECAhRA5aAK7sI50L64g/oGQgU9Z1UTADAKBggqhkjOPQQDAzBJMRcwFQYDVQQKEw5BbnRocm9waWMsIFBCQzEuMCwGA1UEAxMlQW50aHJvcGljIENvbnRlbnQgQ3JlZGVudGlhbHMgUm9vdCBDQTAeFw0yNjA4MDcxODQzNTZaFw0yODA4MDYxOTQzNTZaMEQxFzAVBgNVBAoTDkFudGhyb3BpYywgUEJDMSkwJwYDVQQDEyBBbnRocm9waWMgQ2xhdWRlIENvbnRlbnQgU2lnbmluZzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJh6CmvLUBgFFNU0vUKlOVtE6djd17L5SuwX0LemFisBM3dkd/3cyjxFA3Qo5S46fX0/ihY0VZ7mfb9KF703t5OjWDBWMA4GA1UdDwEB/wQEAwIHgDAVBgNVHSUEDjAMBgorBgEEAYPoXgIBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUzlHiBIFOZFsj+OPEz5o+nMHXXMIwCgYIKoZIzj0EAwMDZwAwZAIwMXMdFJ4BetLLVY7ORuE9noqbbAZOZn/aArXyTwFAZfKrPzxF2vPoJNf1+UCdg1XGAjBwX1zd9WGqYkqmL5SFqw1QySjr1zJfpJM9+1rdDwSPLMOPOjKuiXjoU/pUUeG9RwmhY3BhZFkNngAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPZYQFlFcFb5c/y6hGhUuSS7GBMix8ipMjlhJeAW0bFmuq79eIiMrk0rPLZ/eN8VdYCiOJkHnhX6RbzTe/WwcTCjD+o=</c2pa:manifest></metadata></svg>
