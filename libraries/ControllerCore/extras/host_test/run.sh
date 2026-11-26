@@ -16,6 +16,14 @@ g++ $FLAGS test_v12.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_v12
 echo "== test_v13 (nowosci 1.3.0: tematy zewnetrzne, CcRemoteValue) =="
 g++ $FLAGS test_v13.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_v13
 /tmp/cc_test_v13
+echo "== test_v14 (nowosci 1.4.0: backoff polaczenia, WEAK_WIFI, domyslne progi) =="
+g++ $FLAGS test_v14.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_v14
+/tmp/cc_test_v14
+echo "== test_golden (regresja: slad sesji i self-diag kontra golden_trace.txt) =="
+g++ $FLAGS test_golden.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_golden
+/tmp/cc_test_golden > /tmp/cc_golden_now.txt
+if [ -n "$UPDATE_GOLDEN" ]; then cp /tmp/cc_golden_now.txt golden_trace.txt; echo "wzorzec zaktualizowany"; fi
+if diff -u golden_trace.txt /tmp/cc_golden_now.txt; then echo "golden OK"; else echo "FAIL: slad rozni sie od wzorca"; exit 1; fi
 python3 - <<'PY'
 import json
 for line in open('/tmp/cc_ha12.jsonl', encoding='utf-8'):

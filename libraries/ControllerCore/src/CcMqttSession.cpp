@@ -19,6 +19,7 @@ void CcMqttSession::begin(const CcMqttConfig& cfg) {
   _discoveryPending = false;
   _wasConnected = false;
   _connectedOnce = false;
+  _connectFails = 0;
   _reconnects = 0;
   _dropped = 0;
   clearQueue();
@@ -261,6 +262,16 @@ bool CcMqttSession::synchronize() {
   return true;
 }
 
+uint32_t CcMqttSession::currentReconnectIntervalMs() const {
+  // 1.4.0: po kolejnych niepowodzeniach odstep rosnie: 1x, 3x, 6x bazowego (domyslnie 5 s, 15 s, 30 s), nie wiecej niz reconnectMaxMs.
+  uint32_t base = _cfg.reconnectIntervalMs;
+  if (_cfg.reconnectMaxMs == 0 || _connectFails == 0) return base;
+  uint32_t mult = (_connectFails == 1) ? 3 : 6;
+  uint64_t v = (uint64_t)base * mult;
+  if (v > _cfg.reconnectMaxMs) v = _cfg.reconnectMaxMs;
+  return (v < base) ? base : (uint32_t)v;
+}
+
 void CcMqttSession::reconnect() {
   if (_client.connected()) return;
   _sessionReady = false;
@@ -271,7 +282,9 @@ void CcMqttSession::reconnect() {
                             _cfg.availabilityTopic, 1, true, "offline");
   ccWatchdog.feed();
   if (!ok) {
-    CC_LOG("[MQTT] Connection failed: %d\n", _client.state());
+    if (_connectFails < 0xFFFFFFFFUL) _connectFails++;
+    CC_LOG("[MQTT] Connection failed: %d (attempt %lu, next in %lu ms)\n", _client.state(),
+           (unsigned long)_connectFails, (unsigned long)currentReconnectIntervalMs());
     return;
   }
   CC_LOG("[MQTT] Connected.\n");
@@ -282,13 +295,16 @@ void CcMqttSession::reconnect() {
     CC_LOG("[MQTT] Retained cleanup incomplete; disconnecting.\n");
     _client.disconnect();
     _sessionReady = false;
+    if (_connectFails < 0xFFFFFFFFUL) _connectFails++;
     return;
   }
   if (!subscribeCommandTopics() || !subscribeExternalTopics()) {
     _client.disconnect();
     _sessionReady = false;
+    if (_connectFails < 0xFFFFFFFFUL) _connectFails++;
     return;
   }
+  _connectFails = 0;   // polaczenie, czyszczenie retained i subskrypcje sie powiodly
   // Jesli synchronizacja sie nie powiedzie, sesja pozostaje niegotowa; maintain() ponowi ja.
   synchronize();
 }
@@ -321,7 +337,7 @@ void CcMqttSession::loop(uint32_t now, bool wifiUp) {
     } else {
       _sessionReady = false;
       clearQueue();   // nie wykonujemy starych polecen po przerwie lacznosci
-      if (now - _lastReconnect >= _cfg.reconnectIntervalMs) {
+      if (now - _lastReconnect >= currentReconnectIntervalMs()) {
         _lastReconnect = now;
         reconnect();
       }

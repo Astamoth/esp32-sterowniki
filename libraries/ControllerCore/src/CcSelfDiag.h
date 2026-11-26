@@ -2,13 +2,15 @@
 #include "CcConfig.h"
 
 struct CcSelfDiagConfig {
-  uint32_t heapLowBytes = 50000;        // wolny heap ponizej = LOW_HEAP
-  uint32_t maxBlockLowBytes = 30000;    // najwiekszy ciagly blok ponizej = FRAGMENTED
-  uint32_t loopMaxMs = 6000;            // jedna iteracja loop() dluzej = SLOW_LOOP (ustaw ~1/3 timeoutu WDT)
+  uint32_t heapLowBytes = 100000;       // wolny heap ponizej = LOW_HEAP (1.4.0: 100 kB, z danych z pracy basenu i nawadniania)
+  uint32_t maxBlockLowBytes = 70000;    // najwiekszy ciagly blok ponizej = FRAGMENTED
+  uint32_t loopMaxMs = 4000;            // jedna iteracja loop() dluzej = SLOW_LOOP (1.4.0: 4 s, bo niedostepny broker blokuje connect() ok. 3 s; WDT 15 s)
   uint8_t  leakStreakHours = 6;         // tyle godzin z rzedu nowych minimow heap = HEAP_LEAK
   uint32_t leakMinDropBytes = 2000;     // i spadek minimum o co najmniej tyle bajtow
   uint32_t heapCheckMs = 10000;
   uint32_t hourMs = 60UL * 60UL * 1000UL;        // (do testow mozna skrocic)
+  int16_t  weakRssiDbm = 0;             // 1.4.0: RSSI ponizej tej wartosci (np. -80) przez weakRssiHoldMs = WEAK_WIFI; 0 = wylaczone
+  uint32_t weakRssiHoldMs = 5UL * 60UL * 1000UL;
   uint32_t clearHoldMs = 15UL * 60UL * 1000UL;   // flaga gasnie po tylu ms bez naruszen
 };
 
@@ -16,12 +18,16 @@ struct CcSelfDiagConfig {
 // Uzycie:  selfDiag.beginLoop();  ...praca loop()...  selfDiag.endLoop(ota.spentMs());
 class CcSelfDiag {
  public:
-  enum : uint8_t { LowHeap = 1, Fragmented = 2, HeapLeak = 4, SlowLoop = 8 };
+  enum : uint8_t { LowHeap = 1, Fragmented = 2, HeapLeak = 4, SlowLoop = 8, WeakWifi = 16 };
 
   void begin(const CcSelfDiagConfig& cfg = CcSelfDiagConfig());
   void beginLoop();                              // na poczatku loop()
   void endLoop(uint32_t excludedMs = 0);         // na koncu loop(); excludedMs = np. czas OTA
   void update(uint32_t now, uint32_t loopWorkMs);// (publiczne dla testow)
+
+  // 1.4.0: wywoluj cyklicznie (np. co obieg loop()) z biezacym RSSI; przy weakRssiDbm = 0 nic nie robi.
+  // Brak polaczenia nie jest slabym sygnalem (to osobna sprawa: dostepnosc w HA).
+  void reportRssi(uint32_t now, int rssiDbm, bool connected);
 
   bool active() const { return _active || _appMask != 0; }
   uint16_t mask() const { return (uint16_t)(_mask | ((uint16_t)_appMask << 8)); }   // 1.2.0: bity 8..15 = flagi aplikacyjne
@@ -54,6 +60,9 @@ class CcSelfDiag {
   uint32_t _lastViolation = 0;
   uint32_t _lastHeapCheck = 0;
   uint32_t _lastHourly = 0;
+  uint32_t _lastRssiCheck = 0;
+  uint32_t _weakSince = 0;
+  bool _weakSeen = false;
   uint32_t _loopStart = 0;
   uint32_t _loopWindowMax = 0;
   uint32_t _lastHourMinHeap = 0;

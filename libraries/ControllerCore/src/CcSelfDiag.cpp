@@ -5,6 +5,8 @@ void CcSelfDiag::begin(const CcSelfDiagConfig& cfg) {
   uint32_t now = millis();
   _lastHeapCheck = now;
   _lastHourly = now;
+  _lastRssiCheck = now;
+  _weakSeen = false;
   _loopStart = now;
   _active = false;
   _changed = false;
@@ -79,6 +81,15 @@ void CcSelfDiag::update(uint32_t now, uint32_t loopWorkMs) {
   }
 }
 
+void CcSelfDiag::reportRssi(uint32_t now, int rssiDbm, bool connected) {
+  if (_cfg.weakRssiDbm == 0) return;
+  if (now - _lastRssiCheck < _cfg.heapCheckMs) return;
+  _lastRssiCheck = now;
+  if (!connected || rssiDbm >= _cfg.weakRssiDbm) { _weakSeen = false; return; }
+  if (!_weakSeen) { _weakSeen = true; _weakSince = now; }
+  if (now - _weakSince >= _cfg.weakRssiHoldMs) registerProblem(WeakWifi, now, "weak Wi-Fi signal");
+}
+
 int CcSelfDiag::addAppFlag(const char* name) {
   if (!name || _appCount >= 8) return -1;
   _appNames[_appCount] = name;
@@ -104,9 +115,9 @@ void CcSelfDiag::reasonText(char* out, size_t size) const {
   if (size == 0) return;
   out[0] = 0;
   if (_mask == 0 && _appMask == 0) { snprintf(out, size, "OK"); return; }
-  const struct { uint8_t bit; const char* text; } items[4] = {
+  const struct { uint8_t bit; const char* text; } items[5] = {
     { LowHeap, "LOW_HEAP" }, { Fragmented, "FRAGMENTED" },
-    { HeapLeak, "HEAP_LEAK" }, { SlowLoop, "SLOW_LOOP" }
+    { HeapLeak, "HEAP_LEAK" }, { SlowLoop, "SLOW_LOOP" }, { WeakWifi, "WEAK_WIFI" }
   };
   size_t len = 0;
   auto add = [&](const char* text) {
@@ -115,6 +126,6 @@ void CcSelfDiag::reasonText(char* out, size_t size) const {
     if (n < 0) return;
     len += ((size_t)n >= size - len) ? (size - len - 1) : (size_t)n;
   };
-  for (uint8_t i = 0; i < 4; i++) if (_mask & items[i].bit) add(items[i].text);
+  for (uint8_t i = 0; i < 5; i++) if (_mask & items[i].bit) add(items[i].text);
   for (uint8_t i = 0; i < _appCount; i++) if (_appMask & (1u << i)) add(_appNames[i]);
 }
