@@ -282,6 +282,7 @@ class CoDisplay {
     _co.setTextSize(1);
     _co.drawCircle(x + 3, topP + 3, 3, TFT_LIGHTGREY);            // znak stopnia (maly)
     _co.setFont(kUnitFontSmall);
+    _co.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
     _co.drawString("C", x + 9, topP - textTop(kUnitFontSmall, "C"));
     _co.pushSprite(kLabelW, kCoY);
   }
