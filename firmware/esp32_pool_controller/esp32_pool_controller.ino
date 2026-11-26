@@ -11,7 +11,7 @@
 #include <ctype.h>
 
 // =====================================================
-// ESP32 POOL CONTROLLER 5.2R
+// ESP32 POOL CONTROLLER 5.3R
 // Sesja MQTT (polaczenie, synchronizacja, kolejka polecen) i discovery encji projektu pochodza
 // z biblioteki ControllerCore 1.1.0 (zainstaluj ControllerCore-1.1.0.zip), razem z watchdogiem,
 // Wi-Fi, OTA, reset/RTC, diagnostyka i self-diagnostyka.
@@ -26,18 +26,21 @@
 // Zmiana wzgledem 5.0R: kolejka polecen ma 12 miejsc (bylo 8).
 // =====================================================
 
-constexpr const char* FW_VERSION = "5.2R";
+constexpr const char* FW_VERSION = "5.3R";
 
 // ===================================================================
-// WIFI / MQTT / OTA - DANE DO WKLEJENIA (takie same w kazdym kontrolerze)
+// WIFI / MQTT / OTA - dane z biblioteki CcSecrets (wspolne dla wszystkich kontrolerow)
 // ===================================================================
-const char* WIFI_SSID     = "";   // UZUPELNIJ
-const char* WIFI_PASSWORD = "";   // UZUPELNIJ
-const char* MQTT_SERVER   = "";   // UZUPELNIJ (najlepiej adres IP, nie nazwa DNS)
-constexpr uint16_t MQTT_PORT = 1883;
-const char* MQTT_USER     = "";   // UZUPELNIJ
-const char* MQTT_PASSWORD = "";   // UZUPELNIJ
-const char* OTA_PASSWORD  = "ZMIEN_HASLO_OTA";  // UZUPELNIJ: min. 8 znakow; bez tego OTA jest WYLACZONE
+// Plik z haslami jest TYLKO na komputerze: Dokumenty/Arduino/libraries/CcSecrets/ (szablon: templates/CcSecrets w repozytorium).
+// Include jest bezwarunkowy: gdy biblioteki brakuje, kompilacja konczy sie bledem zamiast po cichu uzyc pustych danych.
+#include <CcSecrets.h>
+const char* WIFI_SSID     = CC_WIFI_SSID;
+const char* WIFI_PASSWORD = CC_WIFI_PASSWORD;
+const char* MQTT_SERVER   = CC_MQTT_SERVER;
+constexpr uint16_t MQTT_PORT = CC_MQTT_PORT;
+const char* MQTT_USER     = CC_MQTT_USER;
+const char* MQTT_PASSWORD = CC_MQTT_PASSWORD;
+const char* OTA_PASSWORD  = CC_OTA_PASSWORD;
 
 // ===================================================================
 // IDENTYFIKATORY URZADZENIA (inne w kazdym kontrolerze)
