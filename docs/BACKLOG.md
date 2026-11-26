@@ -1,83 +1,50 @@
-# Backlog: ControllerCore i sterowniki
+# Backlog
 
-Stan na ControllerCore 1.1.0, basen 5.1R (sprawdzony na sprzęcie), nawadnianie 3.2R (wygenerowane, do sprawdzenia na sprzęcie).
-Statusy: **Zatwierdzone** (decyzja podjęta), **Do decyzji**, **Gotowe do wygenerowania**, **Po testach** (czeka na dane z pracy), **Odłożone**.
+Backlog jest prowadzony w **GitHub Issues**: https://github.com/Astamoth/esp32-sterowniki/issues (etykiety `obszar:*`, `typ:*`, kamienie milowe). Ten plik to tylko indeks; szczegóły, zależności i historia są w ticketach. Stare ID (B-xx) są w tytułach.
 
-## Biblioteka: planowana wersja 1.2.0 (1.1.1 nie będzie wydawana osobno)
+Nowe zadanie: Issues → New issue → szablon „Zadanie”. Zamknięcie ticketu = zadanie zrealizowane.
 
-Wersja 1.2.0 łączy zatwierdzone drobne zmiany (B-01, B-02, B-11 oraz B-03 i B-20, jeśli wejdą) z tematami, które wyjdą przy projekcie sterownika pompy CO (sekcja niżej).
-
-| ID | Zadanie | Status |
+| ID | Ticket | Stan |
 |---|---|---|
-| B-01 | W logu próby połączenia MQTT pokazać `host:port` (`[MQTT] Connecting to broker 192.168.1.10:1883...`). Samo ostrzeżenie o pustym `MQTT_SERVER` odrzucone. | Zatwierdzone |
-| B-02 | Uzupełnić logi Wi-Fi spójnie z MQTT: SSID przy starcie łączenia, `Connected` z IP i RSSI, `Disconnected` z kodem i nazwą powodu. Tylko logi, bez zmian działania. | Zatwierdzone |
-| B-03 | README: instalacja ZIP w Arduino IDE 2.x nie nadpisuje starszej wersji, trzeba najpierw usunąć folder `ControllerCore` z katalogu bibliotek. | Do decyzji |
-| B-20 | README: wgrywanie OTA po adresie IP bez wykrywania mDNS (`espota` lub PlatformIO `upload_protocol = espota`) i rezerwacja DHCP dla sterowników. | Do decyzji |
-| B-11 | Szablon konfiguracji: **wariant B**, jednoplikowa mini-biblioteka `CcSecrets` (wspólne dane Wi-Fi, MQTT i hasło OTA), instalowana raz w katalogu bibliotek i używana przez wszystkie kontrolery. W 1.1.1: szablon w `extras/CcSecrets/` i opis w README. W szkicach: `#include <CcSecrets.h>` zamiast bloku „DANE DO WKLEJENIA” w ich kolejnych wersjach (basen 5.2R, nawadnianie 3.2R albo 3.3R). | Zatwierdzone: wariant B |
+| B-01 | [#5 Log połączenia MQTT z host:port](https://github.com/Astamoth/esp32-sterowniki/issues/5) | otwarte |
+| B-02 | [#6 Spójne logi Wi-Fi i MQTT](https://github.com/Astamoth/esp32-sterowniki/issues/6) | otwarte |
+| B-03 | [#7 README: instalacja ZIP nie nadpisuje starszej wersji biblioteki](https://github.com/Astamoth/esp32-sterowniki/issues/7) | otwarte |
+| B-04 | [#8 Nawadnianie 3.2R: port na CcMqttSession](https://github.com/Astamoth/esp32-sterowniki/issues/8) | zamknięte |
+| B-05 | [#9 Weryfikacja basenu 5.1R na sprzęcie](https://github.com/Astamoth/esp32-sterowniki/issues/9) | zamknięte |
+| B-06 | [#10 Strojenie progów self-diagnostyki](https://github.com/Astamoth/esp32-sterowniki/issues/10) | zamknięte |
+| B-07 | [#11 Decyzja o czasie watchdoga](https://github.com/Astamoth/esp32-sterowniki/issues/11) | otwarte |
+| B-08 | [#12 Blokujące connect() przy niedostępnym brokerze zbliża pętlę do progu](https://github.com/Astamoth/esp32-sterowniki/issues/12) | otwarte |
+| B-09 | [#13 Helpery czujników (DS18B20 async, odzyskiwanie I2C)](https://github.com/Astamoth/esp32-sterowniki/issues/13) | otwarte |
+| B-10 | [#14 Monitor łączności (brak łączności przez N minut → akcja)](https://github.com/Astamoth/esp32-sterowniki/issues/14) | otwarte |
+| B-11 | [#15 Szablon konfiguracji CcSecrets (wariant B)](https://github.com/Astamoth/esp32-sterowniki/issues/15) | otwarte |
+| B-12 | [#16 Przełącznik języka komunikatów biblioteki (dziś angielski, projekty po](https://github.com/Astamoth/esp32-sterowniki/issues/16) | otwarte |
+| B-13 | [#17 Test różnicowy jako test regresji w repozytorium](https://github.com/Astamoth/esp32-sterowniki/issues/17) | otwarte |
+| B-14 | [#18 Automatyzacje push w HA dla wszystkich sterowników](https://github.com/Astamoth/esp32-sterowniki/issues/18) | zamknięte |
+| B-15 | [#19 Pull-up/pull-down na wejściach przekaźników: niewymagane](https://github.com/Astamoth/esp32-sterowniki/issues/19) | zamknięte |
+| B-16 | [#20 Połączenie Wi-Fi mimo pustego bloku konfiguracji (dane z flash)](https://github.com/Astamoth/esp32-sterowniki/issues/20) | otwarte |
+| B-17 | [#21 Weryfikacja nawadniania 3.2R na sprzęcie](https://github.com/Astamoth/esp32-sterowniki/issues/21) | zamknięte |
+| B-18 | [#22 Nawadnianie: stabilność Wi-Fi i znikający port OTA](https://github.com/Astamoth/esp32-sterowniki/issues/22) | otwarte |
+| B-19 | [#23 Flaga WEAK_WIFI w self-diagnostyce](https://github.com/Astamoth/esp32-sterowniki/issues/23) | otwarte |
+| B-20 | [#24 README: OTA po adresie IP bez mDNS i rezerwacja DHCP](https://github.com/Astamoth/esp32-sterowniki/issues/24) | otwarte |
+| B-21 | [#25 Wydłużanie odstępu prób połączenia z brokerem](https://github.com/Astamoth/esp32-sterowniki/issues/25) | otwarte |
+| B-22 | [#26 Wspólne progi self-diag w bibliotece](https://github.com/Astamoth/esp32-sterowniki/issues/26) | otwarte |
+| B-23 | [#27 Fasada CcApp](https://github.com/Astamoth/esp32-sterowniki/issues/27) | otwarte |
+| B-24 | [#28 Basen: publikacja czujników tylko przy zmianie](https://github.com/Astamoth/esp32-sterowniki/issues/28) | otwarte |
+| B-25 | [#29 Basen: martwy odczyt RAIN_DIGITAL](https://github.com/Astamoth/esp32-sterowniki/issues/29) | otwarte |
+| B-26 | [#30 Nawadnianie: zapas pamięci flash](https://github.com/Astamoth/esp32-sterowniki/issues/30) | otwarte |
+| B-27 | [#31 Test bez rezystorów: zimny start i USB](https://github.com/Astamoth/esp32-sterowniki/issues/31) | zamknięte |
+| B-28 | [#4 Sterownik pompy CO](https://github.com/Astamoth/esp32-sterowniki/issues/4) | otwarte |
+| B-29 | [#32 Tematy dla biblioteki wynikające z projektu CO](https://github.com/Astamoth/esp32-sterowniki/issues/32) | otwarte |
+| B-30 | [#33 Zgodność ControllerCore z ESP32-C6](https://github.com/Astamoth/esp32-sterowniki/issues/33) | otwarte |
+| B-31 | [#34 Wyświetlacz ILI9488 w sterowniku CO](https://github.com/Astamoth/esp32-sterowniki/issues/34) | zamknięte |
+| B-32 | [#35 Ekran CO: odczyty z basenu przez MQTT](https://github.com/Astamoth/esp32-sterowniki/issues/35) | zamknięte |
+| B-33 | [#36 Przyszłość: dotyk i czujnik obecności (podświetlenie)](https://github.com/Astamoth/esp32-sterowniki/issues/36) | otwarte |
+| B-34 | [#37 Czujnik powrotu CO (DS18B20), ΔT i alarm braku przepływu](https://github.com/Astamoth/esp32-sterowniki/issues/37) | otwarte |
+| B-35 | [#38 Wnioski z uruchomienia CO do pozostałych sterowników](https://github.com/Astamoth/esp32-sterowniki/issues/38) | otwarte |
+| B-36 | [#39 Wyświetlacz CO: ewentualne rozszerzenia](https://github.com/Astamoth/esp32-sterowniki/issues/39) | otwarte |
+| B-37 | [#40 Dioda RGB statusu w sterowniku CO](https://github.com/Astamoth/esp32-sterowniki/issues/40) | zamknięte |
+| B-38 | [#41 Port basenu i nawadniania na CcSecrets, progi self-diag](https://github.com/Astamoth/esp32-sterowniki/issues/41) | zamknięte |
 
-## Sterowniki
+Odrzucone decyzje: przepisanie pętli na zadania FreeRTOS (nic tego nie uzasadnia); szyfrowanie MQTT/TLS w sieci domowej (koszt flash i RAM przewyższa zysk).
 
-| ID | Zadanie | Status |
-|---|---|---|
-| B-04 | Nawadnianie 3.2R: port na `CcMqttSession` + `CcHaDiscovery`. Przetestowane różnicowo względem 2.2R. Jedyna zmiana zachowania: polecenie przed gotową sesją jest odrzucane i liczone. | Zrealizowane (3.2R) |
-| B-05 | Weryfikacja 5.1R na sprzęcie: brak duplikatów encji w HA, po OTA pompy wracają (`RESTORED`), `OTA_PASSWORD` ustawione, `MQTT_SERVER` uzupełniony. | Zrealizowane: sprawdzone, jest ok |
-| B-17 | Weryfikacja 3.2R na sprzęcie: brak duplikatów encji w HA, zawory zamykają się po resecie i na starcie OTA, polecenia OPEN/CLOSE działają, uzupełniony cały blok „DANE DO WKLEJENIA”. | Zrealizowane: przetestowane |
-| B-18 | Rozpoznane: sterownik nawadniania ma stabilne Wi-Fi (Reconnect Wi-Fi = 0, RSSI -69 dBm, czyli akceptowalny, ale bez dużego zapasu), więc znikający port OTA w Arduino IDE to najpewniej problem wykrywania mDNS, a nie rozłączeń. Do potwierdzenia testem `ping` na adres IP przez kilka minut (strata pakietów = realny problem z zasięgiem). | Rozpoznane, do potwierdzenia |
-| B-06 | Strojenie progów self-diagnostyki w obu sterownikach po 2–3 dniach pracy (propozycja: heap ok. 100 000 B, blok ok. 55 000 B, pętla bez zmian). Potrzebne wykresy z HA. **Dane 24.11 (basen 5.1R, 22.11 13:32 – 24.11 22:00, ok. 56 h):** minimalny wolny heap spadł z ok. 195 kB do 158,5 kB w sześciu stopniach (ostatni 23.11 ok. 13:35) i od ok. 32 h jest płaski; wykres nie skacze w górę, więc bez restartu w tym czasie. Brak śladu wycieku. **Pełne dane basenu (24.11, ok. 56 h):** wolny heap ok. 204 kB, praktycznie płaski (drobne chwilowe wcięcia wracają od razu do poziomu bazowego), największy wolny blok 110,6 kB płaski, najdłuższa pętla bazowo 47 ms z pojedynczymi skokami do 76–100 ms (5 skoków w 56 h). **Proponowane progi (do zatwierdzenia):** wolny heap 100 000 B, największy blok 55 000 B (ok. połowa wartości roboczych, poniżej minimum 158 kB), najdłuższa pętla bez zmian 6000 ms (do czasu B-08/B-21), trend wycieku bez zmian (6 h / 2000 B). Przed zastosowaniem potwierdzić na wykresach nawadniania; progi wspólne w bibliotece 1.2.0 (B-22). | Po testach, progi zaproponowane |
-| B-07 | Decyzja o czasie watchdoga (dziś 15 s w obu sterownikach). | Po testach |
-| B-16 | Obserwacja: sterownik połączył się z Wi-Fi mimo pustego bloku konfiguracji (według logu próby MQTT odbywają się tylko przy połączonym Wi-Fi). Prawdopodobnie użył danych zapamiętanych w pamięci flash przez wcześniejszy firmware. Do potwierdzenia na liście klientów routera; po B-02 SSID będzie widoczny w logu. Ryzyko ukrytej zależności od zawartości flash (po pełnym wymazaniu sterownik się nie połączy). | Do potwierdzenia |
-| B-08 | Ryzyko: blokujące `client.connect()` przy niedostępnym brokerze (TCP ok. 3 s + CONNACK 2 s) zbliża pętlę do progu `SLOW_LOOP` (6000 ms). Opcje: podnieść próg, skrócić timeout albo łączyć nieblokująco. Zalecenie już dziś: adres IP brokera zamiast nazwy DNS. Wymaga danych z encji „Najdłuższa pętla”. | Po testach |
-
-## Biblioteka: kolejne moduły (odłożone)
-
-| ID | Zadanie | Uwagi |
-|---|---|---|
-| B-09 | Helpery czujników: asynchroniczny DS18B20, odzyskiwanie I2C | Kandydat do 1.2.0: drugi użytkownik to sterownik pompy CO (zależnie od jego czujników) |
-| B-10 | Monitor łączności (brak łączności przez N minut → akcja) | Dziś tylko nawadnianie (5 min → zamknięcie zaworów); wydzielić, gdy trzeci kontroler tego potrzebuje |
-| B-12 | Przełącznik języka komunikatów biblioteki (dziś angielski, projekty po polsku) | Niski priorytet |
-| B-13 | Włączyć test różnicowy (oryginał kontra port) do repozytorium jako test regresji | Dziś działa tylko w sesji roboczej. Rekomendowane: chroni przed regresją przy każdej zmianie biblioteki |
-| B-19 | Flaga `WEAK_WIFI` w self-diagnostyce: RSSI poniżej progu (np. -80 dBm) przez N minut zapala „Problem sterownika” i trafia do push w HA | Pomysł, do decyzji po B-18 |
-
-## Po stronie użytkownika
-
-| ID | Zadanie |
-|---|---|
-| B-14 | Automatyzacje push w HA: jedna wspólna automatyzacja dla wszystkich sterowników (plik `ha_automatyzacja_push_sterowniki.yaml`): push przy „Problem sterownika” = `on` z opisem powodu, po 10 minutach „niedostępny” oraz po powrocie łączności. Kolejny sterownik = dopisanie jego encji do trzech list. Do wdrożenia po Twojej stronie (nazwa usługi notify i identyfikatory encji). **Zrealizowane: wdrożone i przetestowane.** |
-| B-15 | Sprzęt: rezystory pull-up/pull-down na wejściach przekaźników **niewymagane**. Test bez rezystorów (reset przyciskiem EN, zimny start i wgrywanie kablem USB) nie wykazał klikania przekaźników w żadnym sterowniku, a oba działają stabilnie. Schemat `schemat_B-15_pull-up_pull-down.svg` zostaje jako opcjonalne zabezpieczenie. Nadal opcjonalnie: snubber RC lub warystor przy cewkach zaworów 24 V AC i stycznikach pomp 230 V. |
-| B-27 | Test bez rezystorów dla zimnego startu (odłączenie i podłączenie zasilania) i wgrywania kablem USB: przekaźniki nie klikają w żadnym sterowniku. **Zrealizowane.** |
-
-## Optymalizacje (przegląd firmware obu sterowników)
-
-Pomiary z HA nie wskazują problemów wydajności (wolny heap ok. 216 KB, najdłuższa pętla 47 ms, flash nawadniania 75%). Poniższe pozycje to ryzyka i porządki, a nie przyspieszanie.
-
-| ID | Zadanie | Priorytet | Status |
-|---|---|---|---|
-| B-21 | Łączenie z brokerem: wydłużanie odstępu między próbami po kolejnych niepowodzeniach (np. 5 s, 15 s, 30 s, po sukcesie z powrotem 5 s) i krótszy timeout TCP. Zmiana w `CcMqttSession`; wymaga testu na sprzęcie przy wyłączonym brokerze. Rozwiązuje B-08. | Wysoki | Do decyzji po danych z B-08 |
-| B-22 | Wspólne progi i stałe w bibliotece: usunąć ze szkiców pięć progów self-diagnostyki (identyczne z domyślnymi), timeout watchdoga i interwał diagnostyki. Strojenie z B-06 w jednym miejscu. | Średni | Do decyzji (biblioteka 1.2) |
-| B-23 | Fasada `CcApp`: jedno wywołanie spina licznik startów, watchdog, Wi-Fi, OTA, self-diagnostykę, diagnostykę i sesję MQTT, co gwarantuje tę samą kolejność w każdym kontrolerze. Zmiana architektury biblioteki. | Średni | Do decyzji (biblioteka 1.2) |
-| B-24 | Basen: publikować wartości czujników tylko przy zmianie (próg np. 0,1 °C) plus odświeżenie co kilka minut. Dziś co 15 s idzie 8 tematów, także niezmienionych. | Niski | Do decyzji |
-| B-25 | Basen: usunąć martwy odczyt `RAIN_DIGITAL` albo wykorzystać go jako dodatkowy sygnał deszczu. | Niski | Do decyzji |
-| B-26 | Nawadnianie: zapas pamięci flash (75% slotu OTA). Gdy zabraknie miejsca: schemat partycji z większym slotem OTA (jeśli 4 MB flash) i *Core Debug Level: None*. | Niski | Odłożone (obserwacja) |
-
-### Odrzucone (zapis decyzji)
-
-- Przepisanie pętli na zadania FreeRTOS: nic tego nie uzasadnia.
-- Szyfrowanie MQTT (TLS): w sieci domowej koszt flash i RAM przewyższa zysk.
-- Skracanie opóźnienia 100 ms przed otwarciem zaworu: to celowa blokada bezpieczeństwa (break-before-make).
-
-## Nowy sterownik: pompa CO (centralne ogrzewanie)
-
-| ID | Zadanie | Status |
-|---|---|---|
-| B-28 | Projekt sterownika pompy CO. Specyfikacja w `SPEC_sterownik_pompy_CO.md`. **Zatwierdzone:** kuchnia kaflowa z płaszczem wodnym; ESP32-C6-WROOM-1, DS18B20 na zasilaniu, jeden przekaźnik aktywny HIGH na styku NO; logika autonomiczna; po restarcie pompa OFF i manual override wyłączony; awaria czujnika = pompa ON i push; alarm przegrzania 80 °C z push; nastawa temperatury załączania 20–40 °C w NVS; temperatura zasilania jako encja; brak harmonogramu i ochrony przed zamarzaniem; zasilanie awaryjne. **Zatwierdzone też:** ochrona przed zakleszczeniem wariant A (licznik w NVS, bez NTP), płytka nanoESP32-C6 v1.0, krok nastawy 0,1 °C. Piny wg zdjęcia płytki: przekaźnik GPIO0, DS18B20 GPIO2. **Specyfikacja kompletna**, czeka na zgodę użytkownika na przejście do projektu firmware i listy zmian biblioteki 1.2.0. | W toku. 25.11: biblioteka 1.2.0 gotowa; firmware CO 1.0R wgrany i przetestowany na sprzęcie (Wi-Fi, MQTT, HA, nastawa, ręczne, trwałość nastawy, awaria czujnika: OK). Wniosek: hasła muszą być dołączone bezwarunkowym `#include <CcSecrets.h>` (`__has_include` nie widzi biblioteki w IDE). Otwarte: czujnik powrotu po dostawie (restart po podłączeniu); gubienie początku logu w monitorze Arduino IDE na C6 (opcjonalnie bufor logu startowego lub test w innym terminalu); porty 5.2R/3.3R na CcSecrets. |
-| B-29 | Tematy dla biblioteki wynikające z projektu pompy CO, do wydania w 1.2.0. Wstępna lista do weryfikacji: polecenia liczbowe i tekstowe (nastawy, tryb) w `CcMqttSession`; encje `number`, `select` (ewentualnie `climate`) w `CcHaDiscovery`; trwałe ustawienia w NVS z walidacją; polityka stanu po resecie (dla pompy CO może to być ON); czas (NTP) do harmonogramów i ochrony przed zakleszczeniem; liczniki godzin pracy i załączeń; helpery czujników temperatury (B-09). | Do ustalenia po B-28 |
-| B-30 | Zgodność ControllerCore z ESP32-C6 (do weryfikacji, nic nie jest jeszcze potwierdzone): powody resetu specyficzne dla C6 w `CcReset` (np. blokada CPU, zakłócenia zasilania, USB/JTAG), zachowanie `RTC_NOINIT_ATTR` na C6, watchdog na układzie jednordzeniowym, biblioteka OneWire na RISC-V (alternatywa: OneWireNg), logowanie przez USB CDC (ryzyko blokowania `Serial.printf` bez podłączonego komputera), wymóg Arduino-ESP32 3.x. Wejdzie do 1.2.0. **Wyniki testów na sprzęcie (nanoESP32-C6 v1.0, Arduino-ESP32 3.3.12, IDF 5.5.5, USB-C jako COM7):** (1) układ ESP32-C6 rev 2, jeden rdzeń, 160 MHz, flash 4 MB, wolny heap ok. 433 kB; (2) powody resetu rozpoznane poprawnie (USB po wgraniu, SOFTWARE po `ESP.restart()`), `RTC_NOINIT_ATTR` zachowuje wartości po resecie programowym i USB; (3) **ryzyko potwierdzone i rozwiązane:** `Serial` przez USB bez odbiorcy logów blokował pętlę nawet na ok. 2 s; z `Serial.setTxTimeoutMs(0)` najdłuższa przerwa pętli wyniosła 6 ms po ok. 55 s bez monitora. Wymóg dla 1.2.0: `setTxTimeoutMs(0)` w `CcDiagnostics`/starcie logowania na płytkach z USB CDC, oraz w Arduino IDE `USB CDC On Boot: Enabled`; (4) zamknięcie lub otwarcie Serial Monitor resetuje płytkę (powód `USB`), a logi z okresu bez odbiorcy przepadają; (5) **OneWire 2.3.8 nie kompiluje się na ESP32-C6** (błąd w `gpio_struct.h`): do 1.2.0 własny helper DS18B20 (B-09), szkic `CC_test2c_onewire` (sprawdzony na sprzęcie, zob. 5b); (6) LovyanGFX 1.3.0 z ILI9488 **kompiluje się** na C6 (343 kB flash = 26%, 16 kB RAM = 4%), test na ekranie czeka na podłączenie wyświetlacza; (5b) **własny 1-Wire działa na sprzęcie:** impuls obecności jest, wyszukiwanie ROM znalazło 1 czujnik DS18B20 (adres 28:08:16:5D:78:25:0B:CE), CRC poprawne, 12 bit, konwersja ok. 800 ms, odczyty 8,69–8,75 °C; (6b) zimny start rozpoznany: po odłączeniu zasilania powód resetu `POWERON`, `RTC_NOINIT` zainicjowane od nowa; (7) **ControllerCore 1.1.0 kompiluje się na ESP32-C6 bez żadnych zmian** (przykład BasicController): flash 1 090 690 B = 83% domyślnej partycji aplikacji 1,3 MB, RAM 15%. Z LovyanGFX (+ok. 70 kB) wyjdzie ok. 89%, więc dla sterownika CO wybrać schemat partycji z większym slotem OTA (np. „Minimal SPIFFS, 1.9 MB APP with OTA”, układ ma 4 MB flash); (8) **przekaźnik na GPIO0 sprawdzony 25.11:** moduł aktywny HIGH bez wyboru poziomu; sekwencja ON, OFF, ON, restart programowy dała dokładnie 4 kliknięcia (ON, OFF, ON, OFF przy resecie), bez dodatkowych kliknięć przy resecie i wgrywaniu; HIGH = załączony, reset = wyłączony; (9) do sprawdzenia jeszcze: ControllerCore 1.1.0 w działaniu na C6 (Wi-Fi, MQTT, watchdog; wymaga danych sieci). | W toku |
-| B-31 | Wyświetlacz ILI9488 (SPI, 480×320) w sterowniku CO: LovyanGFX, w tej iteracji start ekranu, temperatura z czujnika i nastawa (bez stanu pompy), bez obsługi dotyku (okablowanie z dotykiem gotowe), podświetlenie stale włączone. **Zweryfikowane na sprzęcie 25.11 (CC_test3_lovyan):** LovyanGFX 1.3.0 + ILI9488 działa na C6; konfiguracja wzorcowa: `Panel_ILI9488`, `SPI2_HOST`, 27 MHz zapis (40 MHz nieprzetestowane), `miso=-1`, `bus_shared=true`, `rgb_order=false`, `invert=false`, rotacja 1 (480×320), podświetlenie GPIO1=HIGH, T_CS GPIO10=HIGH; init 430 ms, pełny `fillScreen` 142 ms, odświeżenie licznika 3–4 ms, koszt RAM ok. 3,4 kB, flash +68 kB; obraz poprawny (tekst czytelny, kolory prawidłowe, zółty = R+G). Szczegóły w `SPEC_sterownik_pompy_CO.md`, sekcja 6. | Zatwierdzone (zakres), zweryfikowane na sprzęcie |
-| B-32 | Następna iteracja ekranu CO: odczyty z basenu (temperatura, wilgotność, ciśnienie) przez subskrypcję tematów MQTT sterownika basenowego. Biblioteka: subskrypcja tematów zewnętrznych (dziś tylko własne polecenia), odbiór retained, znacznik wieku danych i „brak danych” po przekroczeniu czasu lub gdy basen jest offline (dostępność). Do potwierdzenia: dokładne tematy z szkicu basenu i uprawnienia użytkownika MQTT. | Zrobione 25.11. Biblioteka 1.3.0 (tematy zewnętrzne `addExternalTopic`/`onExternal`, `CcRemoteValue` ze świeżością i dostępnością źródła, testy 33/33) i firmware CO 1.1R sprawdzone na sprzęcie: odczyty z basenu (temperatura, wilgotność, ciśnienie) na ekranie CO, bez mignięć. Układ: wiersz 1 temperatura i wilgotność (Font7, wyśrodkowane), wiersz 2 ciśnienie, wiersz 3 piec CO (zasilanie + nastawa, kolor wg pompy: zielony/biały/czerwony). Polskie znaki w etykietach rysowane ręcznie (akcent), bo czcionki GFX ich nie mają. |
-| B-34 | Czujnik powrotu CO: **teraz** drugi DS18B20, encje temperatury powrotu i ΔT, bez wpływu na logikę pompy, bez ekranu. **Po danych z pracy:** alarm „brak przepływu” z push i wskaźnik „nasycenie układu” (rekomendacja: liczyć w HA z ΔT i temperatury zasilania) dla automatyzacji mocniejszego otwarcia zaworów termostatycznych. Obsługa kilku czujników po adresach wchodzi do helpera DS18B20 (B-09). Istniejące automatyzacje HA (trend spadkowy 5 min, próg 55 °C) wymagają stałej, cyklicznej publikacji temperatury zasilania. | Zatwierdzone (teraz), alarmy po danych |
-| B-33 | Przyszłość (poza zakresem): dotyk (zmiana nastawy i manual override tą samą ścieżką co HA; okablowanie gotowe), czujnik obecności sterujący podświetleniem. | Odłożone |
-| B-35 | Wnioski z uruchomienia CO 1.0R/1.1R do uwzględnienia w pozostałych sterownikach: (1) hasła z CcSecrets dołączać bezwarunkowym `#include <CcSecrets.h>` (`__has_include` nie widzi biblioteki w Arduino IDE i po cichu daje puste dane Wi-Fi); (2) reset przyciskiem EN = POWERON, z IDE przez USB = USB; (3) początek logu ginie tylko po resecie z IDE (port USB otwierany ponownie), po resecie przyciskiem log jest pełny; (4) przy zmianie nagłówka w bibliotece IDE nie przebudowuje szkicu (zmienić .ino i zapisać). | Wskazówki, do README przy okazji |
-| B-36 | Wyświetlacz CO: ewentualne rozszerzenia (alarmy na ekranie, stan pompy i powód pracy, więcej odczytów basenu, dotyk). | Pomysły, bez pilności |
-| B-37 | Dioda RGB na plytce nanoESP32-C6 (GPIO8, WS2812) w sterowniku CO 1.1R jako wskaźnik stanu: czerwona = Problem sterownika, niebieska = brak Wi-Fi/MQTT, zielona = OK (poziom jasności `STATUS_LED_LEVEL` = 25/255). | Zrobione i sprawdzone na sprzęcie 25.11. Po montażu w obudowie ewentualnie zmniejszyć jasność lub dodać mignięcie zamiast świecenia stałego; ewentualnie wydzielić do biblioteki (`CcStatusLed`) przy kolejnych sterownikach |
-| B-33 uzupełnienie | Czujnik obecności do sterowania podświetleniem ekranu CO. Rozważany HLK-LD2401 (24 GHz FMCW, zasilanie VIN 3,3 V (NIE 5 V), wyjście OUT 3,3 V, UART 256000 bps opcjonalnie, pobór 74 mA, zasięg 0,2-1,6 m lub 0,75-6 m). Podłączenie: VIN na 3V3, GND, OUT na GPIO6; drugi rząd pinów (GND, FB84, OP, DM, 3.3V) nie podłączać. Alternatywy: PIR (3 piny), dotyk ekranu (panel już wpięty, T_IRQ GPIO11), presencja z HA przez temat MQTT (biblioteka 1.3.0), harmonogram. | Wstrzymane 25.11 do decyzji użytkownika (sprawdza inne układy) |
-| B-38 | Port basenu (5.3R) i nawadniania (3.4R) na `CcSecrets` (bezwarunkowy `#include <CcSecrets.h>`), progi self-diag z wykresów HA (basen: heap 100 kB, blok 70 kB, pętla 4 s; nawadnianie: 120 kB, 70 kB, 4 s). | Gałąź `port-ccsecrets`, czeka na kompilację i wgranie na sprzęt |
+Pełna treść sprzed migracji: historia gita (`git log -- docs/BACKLOG.md`).
