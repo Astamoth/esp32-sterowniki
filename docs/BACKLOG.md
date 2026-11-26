@@ -6,26 +6,26 @@ Nowe zadanie: Issues → New issue → szablon „Zadanie”. Zamknięcie ticket
 
 | ID | Ticket | Stan |
 |---|---|---|
-| B-01 | [#5 Log połączenia MQTT z host:port](https://github.com/Astamoth/esp32-sterowniki/issues/5) | otwarte |
-| B-02 | [#6 Spójne logi Wi-Fi i MQTT](https://github.com/Astamoth/esp32-sterowniki/issues/6) | otwarte |
-| B-03 | [#7 README: instalacja ZIP nie nadpisuje starszej wersji biblioteki](https://github.com/Astamoth/esp32-sterowniki/issues/7) | otwarte |
+| B-01 | [#5 Log połączenia MQTT z host:port](https://github.com/Astamoth/esp32-sterowniki/issues/5) | zamknięte |
+| B-02 | [#6 Spójne logi Wi-Fi i MQTT](https://github.com/Astamoth/esp32-sterowniki/issues/6) | zamknięte |
+| B-03 | [#7 README: instalacja ZIP nie nadpisuje starszej wersji biblioteki](https://github.com/Astamoth/esp32-sterowniki/issues/7) | zamknięte |
 | B-04 | [#8 Nawadnianie 3.2R: port na CcMqttSession](https://github.com/Astamoth/esp32-sterowniki/issues/8) | zamknięte |
 | B-05 | [#9 Weryfikacja basenu 5.1R na sprzęcie](https://github.com/Astamoth/esp32-sterowniki/issues/9) | zamknięte |
 | B-06 | [#10 Strojenie progów self-diagnostyki](https://github.com/Astamoth/esp32-sterowniki/issues/10) | zamknięte |
-| B-07 | [#11 Decyzja o czasie watchdoga](https://github.com/Astamoth/esp32-sterowniki/issues/11) | otwarte |
+| B-07 | [#11 Decyzja o czasie watchdoga](https://github.com/Astamoth/esp32-sterowniki/issues/11) | zamknięte |
 | B-08 | [#12 Blokujące connect() przy niedostępnym brokerze zbliża pętlę do progu](https://github.com/Astamoth/esp32-sterowniki/issues/12) | otwarte |
 | B-09 | [#13 Helpery czujników (DS18B20 async, odzyskiwanie I2C)](https://github.com/Astamoth/esp32-sterowniki/issues/13) | otwarte |
 | B-10 | [#14 Monitor łączności (brak łączności przez N minut → akcja)](https://github.com/Astamoth/esp32-sterowniki/issues/14) | otwarte |
-| B-11 | [#15 Szablon konfiguracji CcSecrets (wariant B)](https://github.com/Astamoth/esp32-sterowniki/issues/15) | otwarte |
+| B-11 | [#15 Szablon konfiguracji CcSecrets (wariant B)](https://github.com/Astamoth/esp32-sterowniki/issues/15) | zamknięte |
 | B-12 | [#16 Przełącznik języka komunikatów biblioteki (dziś angielski, projekty po](https://github.com/Astamoth/esp32-sterowniki/issues/16) | otwarte |
 | B-13 | [#17 Test różnicowy jako test regresji w repozytorium](https://github.com/Astamoth/esp32-sterowniki/issues/17) | otwarte |
 | B-14 | [#18 Automatyzacje push w HA dla wszystkich sterowników](https://github.com/Astamoth/esp32-sterowniki/issues/18) | zamknięte |
 | B-15 | [#19 Pull-up/pull-down na wejściach przekaźników: niewymagane](https://github.com/Astamoth/esp32-sterowniki/issues/19) | zamknięte |
 | B-16 | [#20 Połączenie Wi-Fi mimo pustego bloku konfiguracji (dane z flash)](https://github.com/Astamoth/esp32-sterowniki/issues/20) | otwarte |
 | B-17 | [#21 Weryfikacja nawadniania 3.2R na sprzęcie](https://github.com/Astamoth/esp32-sterowniki/issues/21) | zamknięte |
-| B-18 | [#22 Nawadnianie: stabilność Wi-Fi i znikający port OTA](https://github.com/Astamoth/esp32-sterowniki/issues/22) | otwarte |
+| B-18 | [#22 Nawadnianie: stabilność Wi-Fi i znikający port OTA](https://github.com/Astamoth/esp32-sterowniki/issues/22) | zamknięte |
 | B-19 | [#23 Flaga WEAK_WIFI w self-diagnostyce](https://github.com/Astamoth/esp32-sterowniki/issues/23) | otwarte |
-| B-20 | [#24 README: OTA po adresie IP bez mDNS i rezerwacja DHCP](https://github.com/Astamoth/esp32-sterowniki/issues/24) | otwarte |
+| B-20 | [#24 README: OTA po adresie IP bez mDNS i rezerwacja DHCP](https://github.com/Astamoth/esp32-sterowniki/issues/24) | zamknięte |
 | B-21 | [#25 Wydłużanie odstępu prób połączenia z brokerem](https://github.com/Astamoth/esp32-sterowniki/issues/25) | otwarte |
 | B-22 | [#26 Wspólne progi self-diag w bibliotece](https://github.com/Astamoth/esp32-sterowniki/issues/26) | otwarte |
 | B-23 | [#27 Fasada CcApp](https://github.com/Astamoth/esp32-sterowniki/issues/27) | otwarte |
