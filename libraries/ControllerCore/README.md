@@ -127,13 +127,34 @@ Zmiany zachowania opisano w `CHANGELOG.md` (polecenie przed gotową sesją jest 
 
 ## Testy na komputerze
 
-`sh extras/host_test/run.sh` kompiluje bibliotekę z atrapami API ESP32 i uruchamia dwa zestawy testów:
+`sh extras/host_test/run.sh` kompiluje bibliotekę z atrapami API ESP32 i uruchamia zestawy testów:
 - `test_core`: watchdog (reconfigure vs init), decyzje RTC, progi i histereza self-diagnostyki, trend wycieku, eskalacja Wi-Fi, OTA, diagnostyka;
 - `test_mqtt`: kolejność połączenia (LWT, retained, subskrypcje, hooki), kolejka i odrzucanie poleceń, utrata łączności i reconnect,
-  błędy synchronizacji i discovery, builder discovery (poprawny JSON, wartości logiczne), pojedyncze encje diagnostyczne.
+  błędy synchronizacji i discovery, builder discovery (poprawny JSON, wartości logiczne), pojedyncze encje diagnostyczne;
+- `test_v12`, `test_v13`, `test_v14`: nowości kolejnych wydań (polecenia liczbowe, tematy zewnętrzne, backoff i `WEAK_WIFI`);
+- `test_golden` (B-13, test regresji): deterministyczny scenariusz sesji MQTT i self-diagnostyki; cały ślad jest porównywany z wzorcem
+  `extras/host_test/golden_trace.txt` pochodzącym z poprzedniego wydania. Różnica w śladzie oznacza zmianę zachowania: błąd albo świadoma
+  zmiana. W drugim przypadku odśwież wzorzec (`UPDATE_GOLDEN=1 sh extras/host_test/run.sh`), obejrzyj `git diff` wzorca i opisz zmianę w CHANGELOG.
 
 Wymaga `g++` i `python3`. Testy nie zastępują próby na prawdziwym ESP32.
 
+
+## Nowości w 1.4.0
+
+- **Backoff połączenia z brokerem (B-21):** po kolejnych nieudanych próbach odstęp rośnie 5 s → 15 s → 30 s (`reconnectMaxMs`, `0` = bez
+  wydłużania); po udanym połączeniu wraca do 5 s. `connectFailures()` i `currentReconnectIntervalMs()` do podglądu.
+- **Wspólne progi self-diagnostyki (B-22):** domyślnie wolny heap 100 kB, największy blok 70 kB, pętla 4 s, wyciek: 6 h i 2 kB (wartości z pracy
+  basenu i nawadniania). Szkic ustawia tylko to, co ma inaczej (np. nawadnianie: heap 120 kB).
+- **`WEAK_WIFI` (B-19):** `selfDiag.reportRssi(millis(), wifi.rssi(), wifi.connected())` w `loop()`; `weakRssiDbm` (np. -80, domyślnie `0` = wyłączone)
+  i `weakRssiHoldMs` (domyślnie 5 min). Flaga trafia do „Opisu problemu sterownika” i do push w HA.
+
+## Wskazówki z uruchomień (B-35)
+
+- Hasła: bezwarunkowe `#include <CcSecrets.h>`; `__has_include` nie widzi biblioteki w Arduino IDE i po cichu daje puste dane Wi-Fi.
+- Reset przyciskiem EN daje powód POWERON, reset z IDE przez USB daje USB.
+- **Początek logu ginie tylko po resecie z IDE** (port USB jest otwierany ponownie); po resecie przyciskiem EN log jest pełny. Opóźnienie po
+  `Serial.begin` tego nie naprawia.
+- **Po zmianie samego nagłówka biblioteki IDE nie przebudowuje szkicu:** zmień cokolwiek w `.ino` (np. spację) i zapisz.
 
 ## Nowości w 1.3.0: odczyty z innego sterownika
 

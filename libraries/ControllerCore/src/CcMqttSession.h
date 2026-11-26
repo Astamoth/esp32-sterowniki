@@ -36,6 +36,7 @@ struct CcMqttConfig {
   uint16_t keepAliveSec = 30;
   uint16_t socketTimeoutSec = 2;
   uint32_t reconnectIntervalMs = 5000;   // odstep prob polaczenia i ponowienia synchronizacji
+  uint32_t reconnectMaxMs = 30000;       // 1.4.0: gorna granica odstepu po kolejnych nieudanych polaczeniach (5 s, 15 s, 30 s, ...); 0 = bez wydluzania
   uint32_t discoveryRetryMs = 30000;     // odstep ponowien discovery
 };
 
@@ -80,6 +81,8 @@ class CcMqttSession {
 
   bool connected() { return _client.connected(); }
   bool ready() const { return _sessionReady; }
+  uint32_t connectFailures() const { return _connectFails; }   // 1.4.0: kolejne nieudane proby polaczenia (0 po sukcesie)
+  uint32_t currentReconnectIntervalMs() const;                // 1.4.0: odstep do nastepnej proby polaczenia
   uint32_t reconnectCount() const { return _reconnects; }   // udane reconnecty (pierwsze polaczenie nie jest liczone)
   uint32_t droppedCount() const { return _dropped; }
   uint8_t queueCount() const { return _count; }
@@ -137,5 +140,6 @@ class CcMqttSession {
   uint32_t _lastReconnect = 0;
   uint32_t _lastDiscoveryAttempt = 0;
   uint32_t _reconnects = 0;
+  uint32_t _connectFails = 0;
   uint32_t _dropped = 0;
 };

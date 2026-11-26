@@ -1,0 +1,67 @@
+## t=0 begin
+  CFG	server	192.168.1.10:1883
+  CFG	buffer	1024
+  CFG	keepalive	30
+  CFG	sockettimeout	2
+[MQTT] Connecting to broker 192.168.1.10:1883...
+[MQTT] Connected.
+[MQTT] Clearing retained commands...
+[MQTT] Command topics subscribed.
+[MQTT] External topics subscribed: 1.
+[MQTT] Session synchronized.
+## t=5000 pierwsze polaczenie
+  CONNECT	GOLD	gold/status	1	1	offline	ok
+  PUB	gold/cmd/a		1
+  PUB	gold/cmd/b		1
+  SUB	gold/cmd/a
+  SUB	gold/cmd/b
+  SUB	inny/temp
+  HOOK	sync
+  PUB	gold/state	x	1
+  PUB	gold/status	online	1
+  HOOK	discovery
+  HOOK	ready
+[MQTT] Queued command: topic 0 -> ON
+  EXT 0 21.5
+[MQTT] Invalid command payload; dropped.
+  EXEC 0 ON
+## t=9000 polecenia
+[MQTT] Connecting to broker 192.168.1.10:1883...
+[MQTT] Connection failed: -2 (attempt 1, next in 15000 ms)
+## t=20000 utrata i powrot polaczenia
+  CONNECT	GOLD	gold/status	1	1	offline	fail
+[MQTT] Connecting to broker 192.168.1.10:1883...
+[MQTT] Connected.
+[MQTT] Reconnected. Count: 1
+[MQTT] Clearing retained commands...
+[MQTT] Command topics subscribed.
+[MQTT] External topics subscribed: 1.
+[MQTT] Session synchronized.
+## t=31000 brak Wi-Fi
+  CONNECT	GOLD	gold/status	1	1	offline	ok
+  PUB	gold/cmd/a		1
+  PUB	gold/cmd/b		1
+  SUB	gold/cmd/a
+  SUB	gold/cmd/b
+  SUB	inny/temp
+  HOOK	sync
+  PUB	gold/state	x	1
+  PUB	gold/status	online	1
+  HOOK	discovery
+  HOOK	ready
+reconnects=1 dropped=1 ready=0
+SD t=100000 start active=0 mask=0x0000 reason=OK changed=0
+[SELFDIAG] Problem: loop() iteration too long
+SD t=101000 wolna petla active=1 mask=0x0008 reason=SLOW_LOOP changed=1
+[SELFDIAG] Problem: low free heap
+SD t=111000 maly heap active=1 mask=0x0009 reason=LOW_HEAP,SLOW_LOOP changed=1
+[SELFDIAG] Problem: heap fragmentation
+SD t=121000 fragmentacja active=1 mask=0x000B reason=LOW_HEAP,FRAGMENTED,SLOW_LOOP changed=1
+[SELFDIAG] Problem: SENSOR_FAIL
+SD t=121000 flaga aplikacyjna active=1 mask=0x010B reason=LOW_HEAP,FRAGMENTED,SLOW_LOOP,SENSOR_FAIL changed=1
+[SELFDIAG] Problem cleared.
+SD t=161000 po 40 s active=1 mask=0x0100 reason=SENSOR_FAIL changed=1
+[SELFDIAG] Cleared: SENSOR_FAIL
+SD t=201000 koniec active=0 mask=0x0000 reason=OK changed=1
+[SELFDIAG] Problem: suspected memory leak
+SD t=261000 wyciek active=1 mask=0x0004 reason=HEAP_LEAK changed=1

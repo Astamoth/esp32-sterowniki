@@ -1,5 +1,19 @@
 # Zmiany
 
+## 1.4.0
+
+Zgodna wstecz z 1.3.0 (API tylko rozszerzone). Zmiana zachowania: po nieudanym połączeniu z brokerem odstęp prób rośnie (patrz niżej);
+zmieniły się też domyślne progi self-diagnostyki (szkice, które ustawiają je jawnie, nie są dotknięte).
+
+- B-21: backoff połączenia z brokerem: 5 s, 15 s, 30 s (`CcMqttConfig::reconnectMaxMs`, `0` = jak dotąd); licznik zerowany po udanym
+  połączeniu, subskrypcjach i czyszczeniu retained. `connectFailures()`, `currentReconnectIntervalMs()`; log `Connection failed: -2 (attempt N, next in X ms)`.
+  Nie zmieniono timeoutu TCP (wymagałoby zmiany klienta; do obserwacji na sprzęcie przy wyłączonym brokerze).
+- B-22: nowe domyślne progi `CcSelfDiagConfig`: heap 100 000 B (było 50 000), blok 70 000 B (było 30 000), pętla 4000 ms (było 6000).
+- B-19: flaga `WEAK_WIFI` (bit 16 maski): `CcSelfDiag::reportRssi(now, rssi, connected)`, `weakRssiDbm` (domyślnie 0 = wyłączone), `weakRssiHoldMs` (5 min).
+- B-13: test regresji `test_golden` ze wzorcem `golden_trace.txt` (ślad z 1.3.0; w 1.4.0 odświeżony tylko o skutki backoffu).
+- B-35: README: sekcja wskazówek z uruchomień.
+- Testy: `test_v14` (backoff, domyślne progi, WEAK_WIFI), `test_golden`.
+
 ## 1.3.0
 
 Zgodna wstecz z 1.2.0 (nowe API jest dodatkowe; pelny zestaw testow 1.2.0 przechodzi bez zmian poza numerem wersji).
