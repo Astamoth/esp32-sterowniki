@@ -26,7 +26,10 @@
 // Zmiana wzgledem 5.0R: kolejka polecen ma 12 miejsc (bylo 8).
 // =====================================================
 
-constexpr const char* FW_VERSION = "5.3R";
+constexpr const char* FW_VERSION = "5.4R";
+
+// WEAK_WIFI (ControllerCore 1.4): RSSI ponizej tej wartosci przez 5 min = "Problem sterownika" (0 = wylaczone).
+constexpr int16_t SELFDIAG_WEAK_RSSI_DBM = -80;
 
 // ===================================================================
 // WIFI / MQTT / OTA - dane z biblioteki CcSecrets (wspolne dla wszystkich kontrolerow)
@@ -125,11 +128,6 @@ unsigned long lastSensorInitRetry = 0;
 // stale), najwiekszy blok ok. 110 kB (stale), petla ok. 47 ms, wyskoki do ok. 90-142 ms.
 // Prog petli: nie nizej niz ok. 4 s, bo nieudane polaczenie z brokerem MQTT blokuje petle do ok. 3 s (limit polaczenia
 // TCP); WDT = 15 s, wiec 4 s jest nadal ponizej 1/3 WDT.
-constexpr uint32_t SELFDIAG_HEAP_LOW_B      = 100000; // wolny heap ponizej = LOW_HEAP
-constexpr uint32_t SELFDIAG_MAX_BLOCK_LOW_B = 70000;  // najwiekszy ciagly blok ponizej = FRAGMENTED
-constexpr uint32_t SELFDIAG_LOOP_MAX_MS     = 4000;   // jedna iteracja loop() dluzej = SLOW_LOOP (WDT = 15 s)
-constexpr uint8_t  SELFDIAG_LEAK_STREAK_H   = 6;      // tyle godzin z rzedu nowych minimow heap = HEAP_LEAK
-constexpr uint32_t SELFDIAG_LEAK_MIN_DROP_B = 2000;   // i spadek minimum o co najmniej tyle bajtow
 
 // ---------------- TEMATY V3.1 ----------------
 const char* CMD_SAND_TOPIC = "kolektor/cmd/piaskowa";
@@ -572,11 +570,7 @@ void setup() {
   ota.begin(otaConfig);
 
   CcSelfDiagConfig selfDiagConfig;
-  selfDiagConfig.heapLowBytes = SELFDIAG_HEAP_LOW_B;
-  selfDiagConfig.maxBlockLowBytes = SELFDIAG_MAX_BLOCK_LOW_B;
-  selfDiagConfig.loopMaxMs = SELFDIAG_LOOP_MAX_MS;
-  selfDiagConfig.leakStreakHours = SELFDIAG_LEAK_STREAK_H;
-  selfDiagConfig.leakMinDropBytes = SELFDIAG_LEAK_MIN_DROP_B;
+  selfDiagConfig.weakRssiDbm = SELFDIAG_WEAK_RSSI_DBM;
   selfDiag.begin(selfDiagConfig);
 
   setupDiagnostics();
@@ -618,6 +612,7 @@ void loop() {
   processSensorMeasurements(millis()); // zawsze, rowniez bez Wi-Fi/MQTT
   diagnostics(millis());
   rtc.loop();                          // po 10 min stabilnej pracy zeruje licznik awarii
+  selfDiag.reportRssi(millis(), wifi.rssi(), wifi.connected());
   selfDiag.endLoop(ota.spentMs());     // aktualizacja OTA nie jest "wolna petla"
   ccServiceProblemFlag(diag, selfDiag, mqtt.publisher(), mqtt.ready());
   ccWatchdog.feed();
