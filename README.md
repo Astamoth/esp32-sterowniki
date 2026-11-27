@@ -43,7 +43,11 @@ Paczki ZIP do instalacji ręcznej: `tools/build_zips.sh` (wynik w `dist/`, poza 
 - Zmiany robione w Arduino IDE zapisuj commitem (GitHub Desktop albo VS Code) i wypychaj na gałąź, zanim poprosisz o dalszą pracę nad tym samym plikiem.
 - Przed pracą nad plikiem pobierz najnowszą wersję (`git pull`).
 - Każdy pull request uruchamia testy biblioteki i logiki pompy (GitHub Actions, `.github/workflows/tests.yml`).
-- Po wgraniu na sprzęt i sprawdzeniu: scalenie do `main` i tag, np. `co-1.1R`.
+- **Backlog to GitHub Issues.** Każda zmiana w firmware lub w bibliotece ControllerCore ma swój ticket. Ustalenia (zakres, decyzje, kryterium zamknięcia) zapisujemy w tickecie **przed** rozpoczęciem kodowania.
+- **Przepływ zmiany:** ticket → gałąź ticketu (`49-ikony-ekran-co`, tworzona z gałęzi wydania) → PR do gałęzi wydania (testy CI) → test na sprzęcie → PR gałęzi wydania do `main`.
+- **Gałąź wydania** (`wydanie/co-1.3`, `wydanie/core-1.5`, …) to paczka do testów: powstaje z `main`, ma podniesiony numer wersji (`FW_VERSION` / `CC_VERSION`) i zbiera zmiany z kamienia milowego o tej nazwie. Wgrywasz ją na sprzęt, przełączając gałąź w GitHub Desktop. `main` zostaje wersją sprawdzoną na sprzęcie.
+- Scalenie gałęzi wydania do `main` odbywa się jednym PR-em z `Closes #…` dla wszystkich ticketów paczki; tickety zamykają się same, a tag powstaje automatycznie z wersji w kodzie (`.github/workflows/tagi.yml`).
+- Zmiany samej dokumentacji (README, indeks backlogu) nie wymagają ticketu ani gałęzi wydania.
 
 ## Testy
 
