@@ -1,88 +1,115 @@
-# Jedna automatyzacja push dla WSZYSTKICH sterowników (basen, nawadnianie i kolejne).
-# Wklej w: Ustawienia > Automatyzacje i sceny > Utwórz automatyzację > ... > Edytuj w YAML.
-# Wymaga zmiany: (1) nazwy usługi notify, (2) ewentualnie identyfikatorów encji (sprawdź w
-# Narzędzia deweloperskie > Stany, szukaj "problem_sterownika").
-# Dodanie kolejnego sterownika = dopisanie jego encji "Problem sterownika" do trzech list entity_id.
 alias: Sterowniki - powiadomienia push
-description: Push przy "Problem sterownika" oraz po 10 minutach braku łączności (basen i nawadnianie)
-mode: queued
-max: 10
-trigger:
-  # 1) Self-diagnostyka sterownika zgłosiła problem
-  - platform: state
-    id: problem_on
+description: >-
+  Push przy "Problem sterownika" oraz po 10 minutach braku łączności (basen,
+  nawadnianie, pompa CO)
+triggers:
+  - id: problem_on
     entity_id:
       - binary_sensor.sterownik_basenu_i_kolektora_problem_sterownika
       - binary_sensor.sterownik_nawadniania_esp32_problem_sterownika
-    to: "on"
-  # 2) Sterownik niedostępny (LWT "offline") dłużej niż 10 minut; krótsze przerwy (OTA, restart) są pomijane
-  - platform: state
-    id: offline
+      - binary_sensor.sterownik_pompy_co_problem_sterownika
+    to: 'on'
+    trigger: state
+  - id: offline
     entity_id:
       - binary_sensor.sterownik_basenu_i_kolektora_problem_sterownika
       - binary_sensor.sterownik_nawadniania_esp32_problem_sterownika
-    to: "unavailable"
-    for: "00:10:00"
-  # 3) Sterownik wrócił po przerwie (warunek niżej: tylko jeśli powiadomiliśmy o braku łączności)
-  - platform: state
-    id: recovered
+      - binary_sensor.sterownik_pompy_co_problem_sterownika
+    to: unavailable
+    for: '00:10:00'
+    trigger: state
+  - id: recovered
     entity_id:
       - binary_sensor.sterownik_basenu_i_kolektora_problem_sterownika
       - binary_sensor.sterownik_nawadniania_esp32_problem_sterownika
-    from: "unavailable"
+      - binary_sensor.sterownik_pompy_co_problem_sterownika
+    from: unavailable
     to:
-      - "on"
-      - "off"
-variables:
-  dev_id: "{{ device_id(trigger.entity_id) }}"
-  dev_name: "{{ device_attr(dev_id, 'name_by_user') or device_attr(dev_id, 'name') or trigger.to_state.name }}"
-  # encja "Opis problemu sterownika" tego samego urządzenia
-  reason_entity: >-
-    {% set ns = namespace(e='') %}
-    {% for e in device_entities(dev_id) %}{% if 'opis_problemu' in e %}{% set ns.e = e %}{% endif %}{% endfor %}
-    {{ ns.e }}
-  reason_raw: "{{ states(reason_entity | trim) if (reason_entity | trim) else '' }}"
-  reason_text: >-
-    {% set m = {'LOW_HEAP': 'niski wolny heap', 'FRAGMENTED': 'fragmentacja pamięci', 'HEAP_LEAK': 'podejrzenie wycieku pamięci', 'SLOW_LOOP': 'zbyt długa pętla (ryzyko restartu)'} %}
-    {% set out = namespace(items=[]) %}
-    {% for r in reason_raw.split(',') if r and r not in ['OK', 'unknown', 'unavailable'] %}{% set out.items = out.items + [m.get(r, r)] %}{% endfor %}
-    {{ out.items | join(', ') if out.items else 'brak opisu' }}
-action:
+      - 'on'
+      - 'off'
+    trigger: state
+actions:
   - choose:
       - conditions:
           - condition: trigger
             id: problem_on
         sequence:
-          - action: notify.mobile_app_TWOJ_TELEFON
+          # Po powrocie z "niedostępny" HA na chwilę pokazuje stary stan "on" (retained)
+          # sprzed resetu. Czekamy 30 s i wysyłamy push tylko, gdy problem nadal trwa.
+          - if:
+              - condition: template
+                value_template: >-
+                  {{ trigger.from_state is not none and
+                  trigger.from_state.state == 'unavailable' }}
+            then:
+              - delay: '00:00:30'
+              - if:
+                  - condition: template
+                    value_template: "{{ not is_state(trigger.entity_id, 'on') }}"
+                then:
+                  - stop: Problem ustąpił po restarcie (stary stan retained)
+          # Encja opisu aktualizuje się chwilę po fladze problemu: czekamy na nią (maks. 10 s).
+          - wait_template: >-
+              {{ (reason_entity | trim) != '' and states(reason_entity | trim)
+              not in ['OK', 'unknown', 'unavailable', ''] }}
+            timeout: '00:00:10'
+            continue_on_timeout: true
+          - variables:
+              reason_raw: >-
+                {{ states(reason_entity | trim) if (reason_entity | trim) else '' }}
+              reason_text: >-
+                {% set m = {'LOW_HEAP': 'niski wolny heap', 'FRAGMENTED':
+                'fragmentacja pamięci', 'HEAP_LEAK': 'podejrzenie wycieku
+                pamięci', 'SLOW_LOOP': 'zbyt długa pętla (ryzyko restartu)',
+                'WEAK_WIFI': 'słaby sygnał Wi-Fi', 'SENSOR_FAIL': 'awaria
+                czujnika temperatury', 'OVERHEAT': 'przegrzanie (alarm 80 °C)'}
+                %} {% set out = namespace(items=[]) %} {% for r in
+                reason_raw.split(',') if r and r not in ['OK', 'unknown',
+                'unavailable'] %}{% set out.items = out.items + [m.get(r, r)]
+                %}{% endfor %} {{ out.items | join(', ') if out.items else 'brak
+                opisu' }}
+          - action: notify.mobile_app_iphone_marcin
             data:
-              title: "⚠ {{ dev_name }}: problem"
-              message: "{{ reason_text | trim }}"
+              title: '⚠️ {{ dev_name }}: problem'
+              message: '{{ reason_text | trim }}'
               data:
-                tag: "sterownik_{{ dev_id }}"
+                tag: sterownik_{{ dev_id }}
                 group: sterowniki
       - conditions:
           - condition: trigger
             id: offline
         sequence:
-          - action: notify.mobile_app_TWOJ_TELEFON
+          - action: notify.mobile_app_iphone_marcin
             data:
-              title: "🔌 {{ dev_name }}: brak łączności"
-              message: "Sterownik jest niedostępny od ponad 10 minut. Sprawdź zasilanie i Wi-Fi."
+              title: '🔌 {{ dev_name }}: brak łączności'
+              message: >-
+                Sterownik jest niedostępny od ponad 10 minut. Sprawdź zasilanie
+                i Wi-Fi.
               data:
-                tag: "sterownik_{{ dev_id }}"
+                tag: sterownik_{{ dev_id }}
                 group: sterowniki
       - conditions:
           - condition: trigger
             id: recovered
-          # powiadamiamy o powrocie tylko po przerwie dłuższej niż 10 minut (czyli po wysłanym "brak łączności")
           - condition: template
             value_template: >-
-              {{ (trigger.to_state.last_changed - trigger.from_state.last_changed).total_seconds() > 600 }}
+              {{ (trigger.to_state.last_changed -
+              trigger.from_state.last_changed).total_seconds() > 600 }}
         sequence:
-          - action: notify.mobile_app_TWOJ_TELEFON
+          - action: notify.mobile_app_iphone_marcin
             data:
-              title: "✅ {{ dev_name }}: łączność wróciła"
-              message: "Sterownik jest ponownie dostępny."
+              title: '✅ {{ dev_name }}: łączność wróciła'
+              message: Sterownik jest ponownie dostępny.
               data:
-                tag: "sterownik_{{ dev_id }}"
+                tag: sterownik_{{ dev_id }}
                 group: sterowniki
+mode: queued
+max: 10
+variables:
+  dev_id: '{{ device_id(trigger.entity_id) }}'
+  dev_name: >-
+    {{ device_attr(dev_id, 'name_by_user') or device_attr(dev_id, 'name') or
+    trigger.to_state.name }}
+  reason_entity: >-
+    {% set ns = namespace(e='') %} {% for e in device_entities(dev_id) %}{% if
+    'opis_problemu' in e %}{% set ns.e = e %}{% endif %}{% endfor %} {{ ns.e }}
