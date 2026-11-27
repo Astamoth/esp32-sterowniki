@@ -43,7 +43,7 @@ variables:
     {{ ns.e }}
   reason_raw: "{{ states(reason_entity | trim) if (reason_entity | trim) else '' }}"
   reason_text: >-
-    {% set m = {'LOW_HEAP': 'niski wolny heap', 'FRAGMENTED': 'fragmentacja pamięci', 'HEAP_LEAK': 'podejrzenie wycieku pamięci', 'SLOW_LOOP': 'zbyt długa pętla (ryzyko restartu)'} %}
+    {% set m = {'LOW_HEAP': 'niski wolny heap', 'FRAGMENTED': 'fragmentacja pamięci', 'HEAP_LEAK': 'podejrzenie wycieku pamięci', 'SLOW_LOOP': 'zbyt długa pętla (ryzyko restartu)', 'WEAK_WIFI': 'słaby sygnał Wi-Fi', 'SENSOR_FAIL': 'awaria czujnika temperatury', 'OVERHEAT': 'przegrzanie (alarm 80 °C)'} %}
     {% set out = namespace(items=[]) %}
     {% for r in reason_raw.split(',') if r and r not in ['OK', 'unknown', 'unavailable'] %}{% set out.items = out.items + [m.get(r, r)] %}{% endfor %}
     {{ out.items | join(', ') if out.items else 'brak opisu' }}
