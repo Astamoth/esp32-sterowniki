@@ -38,7 +38,10 @@
 #include "CoPumpLogic.h"
 #include "CoDisplay.h"
 
-constexpr const char* FW_VERSION = "1.1R";
+constexpr const char* FW_VERSION = "1.2R";
+
+// WEAK_WIFI (ControllerCore 1.4): RSSI ponizej tej wartosci przez 5 min = "Problem sterownika" (0 = wylaczone).
+constexpr int16_t SELFDIAG_WEAK_RSSI_DBM = -80;
 
 // ===================================================================
 // WIFI / MQTT / OTA
@@ -89,11 +92,6 @@ constexpr uint32_t SUPPLY_RESCAN_MS = 30000UL;                 // ponawianie prz
 constexpr int32_t SETPOINT_DEFAULT = 300, SETPOINT_MIN = 200, SETPOINT_MAX = 400;   // 0,1 C
 
 // Progi self-diagnostyki (poczatkowe dla C6; po kilku dniach dostroj do wykresow heap z HA).
-constexpr uint32_t SELFDIAG_HEAP_LOW_B      = 60000;
-constexpr uint32_t SELFDIAG_MAX_BLOCK_LOW_B = 30000;
-constexpr uint32_t SELFDIAG_LOOP_MAX_MS     = 6000;
-constexpr uint8_t  SELFDIAG_LEAK_STREAK_H   = 6;
-constexpr uint32_t SELFDIAG_LEAK_MIN_DROP_B = 2000;
 
 // ---------------- OBIEKTY ----------------
 WiFiClient espClient;
@@ -480,11 +478,7 @@ void setup() {
   ota.begin(otaConfig);
 
   CcSelfDiagConfig sd;
-  sd.heapLowBytes = SELFDIAG_HEAP_LOW_B;
-  sd.maxBlockLowBytes = SELFDIAG_MAX_BLOCK_LOW_B;
-  sd.loopMaxMs = SELFDIAG_LOOP_MAX_MS;
-  sd.leakStreakHours = SELFDIAG_LEAK_STREAK_H;
-  sd.leakMinDropBytes = SELFDIAG_LEAK_MIN_DROP_B;
+  sd.weakRssiDbm = SELFDIAG_WEAK_RSSI_DBM;
   selfDiag.begin(sd);
   flagSensorFail = selfDiag.addAppFlag("SENSOR_FAIL");
   flagOverheat = selfDiag.addAppFlag("OVERHEAT");
@@ -554,6 +548,8 @@ void loop() {
     if (now - lastPumpPublish >= PUMP_PUBLISH_MS) pubPump();
   }
   diagnostics(now);
+
+  selfDiag.reportRssi(millis(), wifi.rssi(), wifi.connected());
 
   selfDiag.endLoop(ota.spentMs());
   ccServiceProblemFlag(diag, selfDiag, mqtt.publisher(), mqtt.ready());
