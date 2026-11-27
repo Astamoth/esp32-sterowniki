@@ -1,0 +1,40 @@
+name: Tagi wersji
+
+# Po każdym merge'u do main tworzy brakujące tagi z wersji zapisanych w kodzie:
+#   core-<CC_VERSION>, co-<FW_VERSION>, pool-<FW_VERSION>, irrigation-<FW_VERSION>
+# Zwiększ wersję w kodzie, zrób merge, a tag powstanie sam (istniejących tagów nie rusza).
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  tagi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Utwórz brakujące tagi
+        run: |
+          set -e
+          core=$(sed -n 's/^#define CC_VERSION "\(.*\)"/\1/p' libraries/ControllerCore/src/CcConfig.h)
+          fw() { sed -n 's/.*FW_VERSION = "\([^"]*\)".*/\1/p' "$1" | head -1; }
+          co=$(fw firmware/esp32_co_controller/esp32_co_controller.ino)
+          pool=$(fw firmware/esp32_pool_controller/esp32_pool_controller.ino)
+          irr=$(fw firmware/esp32_irrigation_controller/esp32_irrigation_controller.ino)
+          echo "core=$core co=$co pool=$pool irrigation=$irr"
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          for t in "core-$core" "co-$co" "pool-$pool" "irrigation-$irr"; do
+            case "$t" in *-) echo "Pominięto pusty tag: $t"; continue;; esac
+            if git rev-parse -q --verify "refs/tags/$t" >/dev/null; then
+              echo "Tag $t już istnieje"
+            else
+              git tag -a "$t" -m "$t" "$GITHUB_SHA"
+              git push origin "$t"
+              echo "Utworzono tag $t"
+            fi
+          done
