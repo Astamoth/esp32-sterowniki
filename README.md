@@ -43,7 +43,8 @@ Paczki ZIP do instalacji ręcznej: `tools/build_zips.sh` (wynik w `dist/`, poza 
 - Zmiany robione w Arduino IDE zapisuj commitem (GitHub Desktop albo VS Code) i wypychaj na gałąź, zanim poprosisz o dalszą pracę nad tym samym plikiem.
 - Przed pracą nad plikiem pobierz najnowszą wersję (`git pull`).
 - Każdy pull request uruchamia testy biblioteki i logiki pompy (GitHub Actions, `.github/workflows/tests.yml`).
-- Po wgraniu na sprzęt i sprawdzeniu: scalenie do `main` i tag, np. `co-1.1R`.
+- **Backlog to GitHub Issues.** Każda zmiana w firmware lub w bibliotece ControllerCore ma swój ticket. Ustalenia (zakres, decyzje, kryterium zamknięcia) zapisujemy w tickecie **przed** rozpoczęciem kodowania, a pull request odwołuje się do ticketu (`Closes #n`).
+- Po wgraniu na sprzęt i sprawdzeniu: scalenie do `main`. Tag powstaje automatycznie z wersji w kodzie (`CC_VERSION`, `FW_VERSION`; workflow `.github/workflows/tagi.yml`), więc przed merge'em zwiększ numer wersji.
 
 ## Testy
 
