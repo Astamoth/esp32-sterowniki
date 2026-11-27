@@ -1,11 +1,12 @@
 #pragma once
-// Wyswietlacz ILI9488 480x320 (SPI) przez LovyanGFX (1.1R): wiersz 1 = temperatura i wilgotnosc z basenu (duze cyfry),
-// wiersz 2 = etykieta (1/3) + cisnienie z basenu (2/3, Font7, do lewej), wiersz 3 = etykieta "piec CO" (1/3) + "{zasilanie} C ({nastawa} C)" (2/3, Font7 jak wiersz 2).
+// Wyswietlacz ILI9488 480x320 (SPI) przez LovyanGFX (1.1R; od 1.3R ikony statusu w wierszu pieca CO): wiersz 1 = temperatura i wilgotnosc z basenu (duze cyfry),
+// wiersz 2 = etykieta (1/3) + cisnienie z basenu (2/3, Font7, do lewej), wiersz 3 = etykieta "piec CO" (1/3) + "{zasilanie} C {nastawa} C" (2/3, Font7) oraz cztery ikony statusu nad nastawa (sterownik, Wi-Fi, MQTT, pompa).
 // Konfiguracja zweryfikowana na plytce (test 3). Dotyk: okablowany, nieobslugiwany (T_CS = HIGH).
 // Wyswietlacz NIE moze wplywac na sterowanie pompa: rysujemy tylko przy zmianie wartosci, najwyzej co 300 ms,
 // a blad inicjalizacji tylko wylacza rysowanie.
 #define LGFX_USE_V1
 #include <LovyanGFX.hpp>
+#include "CoIcons.h"
 
 class CoLgfx : public lgfx::LGFX_Device {
   lgfx::Panel_ILI9488 _panel;
@@ -57,7 +58,10 @@ struct CoScreen {
   bool pressValid = false;     int32_t pressHpa = 0;
   bool supplyValid = false;    int32_t supplyTenths = 0;
   int32_t setpointTenths = 0;
-  bool pumpOn = false;         // kolor cyfr pieca: zielony = pompa pracuje, bialy = stoi, czerwony = brak odczytu
+  bool pumpOn = false;         // ikona pompy: zielona = pracuje, biala = stoi
+  bool ctrlOk = true;          // ikona sterownika: zielona = OK, czerwona = problem (self-diagnostyka i flagi aplikacyjne)
+  bool wifiOk = false;         // ikona Wi-Fi: niebieska = polaczone, czerwona = brak
+  bool mqttOk = false;         // ikona MQTT: niebieska = sesja gotowa, czerwona = brak
 };
 
 class CoDisplay {
@@ -98,7 +102,8 @@ class CoDisplay {
     bool hChanged = !_drawn || s.poolHumValid != _l.poolHumValid || (s.poolHumValid && s.poolHumPct != _l.poolHumPct);
     bool pChanged = !_drawn || s.pressValid != _l.pressValid || (s.pressValid && s.pressHpa != _l.pressHpa);
     bool cChanged = !_drawn || s.supplyValid != _l.supplyValid || (s.supplyValid && s.supplyTenths != _l.supplyTenths) ||
-                    s.setpointTenths != _l.setpointTenths || s.pumpOn != _l.pumpOn;
+                    s.setpointTenths != _l.setpointTenths || s.pumpOn != _l.pumpOn ||
+                    s.ctrlOk != _l.ctrlOk || s.wifiOk != _l.wifiOk || s.mqttOk != _l.mqttOk;
     if (!tChanged && !hChanged && !pChanged && !cChanged) return;
     _lastDraw = now;
     _drawn = true;
@@ -120,8 +125,7 @@ class CoDisplay {
       char a[12], b[12];
       tenthsText(a, sizeof(a), s.supplyValid, s.supplyTenths);
       tenthsText(b, sizeof(b), true, s.setpointTenths);
-      uint16_t col = !s.supplyValid ? TFT_RED : (s.pumpOn ? TFT_GREEN : TFT_WHITE);
-      drawCo(a, b, col);
+      drawCo(a, b, s);   // temperatura pieca zawsze biala; stan pokazuja ikony
     }
   }
 
@@ -141,6 +145,7 @@ class CoDisplay {
   static constexpr int kCoY = 236, kCoH = kRowH;
   static constexpr int kLeftMargin = 6;                           // wciecie wartosci od lewej krawedzi komorki
   static constexpr int kUnitGap = 10;                             // odstep cyfry - jednostka
+  static constexpr int kIconGap = 4, kIconRightMargin = 4, kIconTop = 0;   // ikony statusu w wierszu pieca CO
   // wskazniki do czcionek (typ GFXfont daje dostep do tabeli glifow)
   const lgfx::GFXfont* kLabelFont = &fonts::FreeSansBold9pt7b;
   const lgfx::GFXfont* kUnitFont = &fonts::FreeSansBold18pt7b;
@@ -258,7 +263,7 @@ class CoDisplay {
 
   // Wiersz pieca CO: zasilanie (Font7 1.5, kolor wg stanu) + jednostka, potem nastawa (Font7 0.6, biala) + jednostka;
   // wszystko do lewej, nastawa przy dolnej krawedzi cyfr zasilania.
-  void drawCo(const char* supply, const char* setpoint, uint16_t color) {
+  void drawCo(const char* supply, const char* setpoint, const CoScreen& st) {
     if (!_coOk) return;
     Ext es = measure(_co, supply, 1.5f);
     Ext ep = measure(_co, setpoint, 0.6f);
@@ -268,7 +273,7 @@ class CoDisplay {
     int x = kLeftMargin;
     _co.setFont(&fonts::Font7);
     _co.setTextSize(1.5f);
-    _co.setTextColor(color, TFT_BLACK);
+    _co.setTextColor(TFT_WHITE, TFT_BLACK);
     _co.drawString(supply, x - es.minX, 0);
     x += sW + kUnitGap;
     drawUnit(_co, Unit::DegC, x, es.minY);
@@ -284,7 +289,38 @@ class CoDisplay {
     _co.setFont(kUnitFontSmall);
     _co.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
     _co.drawString("C", x + 9, topP - textTop(kUnitFontSmall, "C"));
+    drawStatusIcons(st);
     _co.pushSprite(kLabelW, kCoY);
+  }
+
+  // Ikony statusu (ticket #49): w prawym gornym rogu pola cyfr wiersza pieca CO, od lewej: sterownik, Wi-Fi, MQTT, pompa.
+  // Maska alfa (MDI) mieszana z kolorem stanu na czarnym tle. Rozmiar i odstepy: kIconPx (CoIcons.h), kIconGap, kIconRightMargin.
+  static uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) { return (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)); }
+
+  void drawStatusIcons(const CoScreen& st) {
+    const uint16_t kBlue = rgb565(46, 139, 255);
+    const uint16_t kRed = TFT_RED, kGreen = TFT_GREEN, kWhite = TFT_WHITE;
+    const uint8_t* icons[4] = { kIcon_ctrl, kIcon_wifi, kIcon_mqtt, kIcon_pump };
+    const uint16_t colors[4] = {
+      st.ctrlOk ? kGreen : kRed,
+      st.wifiOk ? kBlue : kRed,
+      st.mqttOk ? kBlue : kRed,
+      st.pumpOn ? kGreen : kWhite };
+    const int total = 4 * kIconPx + 3 * kIconGap;
+    const int x0 = kValW - kIconRightMargin - total;
+    for (int i = 0; i < 4; i++) drawIcon(icons[i], x0 + i * (kIconPx + kIconGap), kIconTop, colors[i]);
+  }
+
+  void drawIcon(const uint8_t* mask, int x, int y, uint16_t color) {
+    const uint8_t r = (color >> 11) & 0x1F, g = (color >> 5) & 0x3F, b = color & 0x1F;   // RGB565
+    const uint8_t R = (r << 3) | (r >> 2), G = (g << 2) | (g >> 4), B = (b << 3) | (b >> 2);
+    for (int py = 0; py < kIconPx; py++) {
+      for (int px = 0; px < kIconPx; px++) {
+        uint8_t a = pgm_read_byte(&mask[py * kIconPx + px]);
+        if (a == 0) continue;
+        _co.drawPixel(x + px, y + py, rgb565((uint8_t)((R * a) / 255), (uint8_t)((G * a) / 255), (uint8_t)((B * a) / 255)));
+      }
+    }
   }
 
   CoLgfx _tft;
