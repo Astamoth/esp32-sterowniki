@@ -38,7 +38,7 @@
 #include "CoPumpLogic.h"
 #include "CoDisplay.h"
 
-constexpr const char* FW_VERSION = "1.2R";
+constexpr const char* FW_VERSION = "1.3R";
 
 // WEAK_WIFI (ControllerCore 1.4): RSSI ponizej tej wartosci przez 5 min = "Problem sterownika" (0 = wylaczone).
 constexpr int16_t SELFDIAG_WEAK_RSSI_DBM = -80;
