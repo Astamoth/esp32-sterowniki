@@ -17,5 +17,7 @@ jobs:
           /tmp/co_logic_test
           g++ -std=c++17 -Wall -Wextra -I firmware/esp32_co_controller tests/co_pump_logic/test_CoTrend.cpp -o /tmp/co_trend_test
           /tmp/co_trend_test
+          g++ -std=c++17 -Wall -Wextra -I firmware/esp32_co_controller tests/co_pump_logic/test_CoPresence.cpp -o /tmp/co_presence_test
+          /tmp/co_presence_test
       - name: Budowanie paczek ZIP
         run: tools/build_zips.sh
