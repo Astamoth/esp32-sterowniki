@@ -539,6 +539,9 @@ void loop() {
     sc.supplyTenths = sc.supplyValid ? (int32_t)lroundf(ds.value(supplyIdx) * 10.0f) : 0;
     sc.setpointTenths = settings.get((uint8_t)kSetpoint);
     sc.pumpOn = relayState;
+    sc.ctrlOk = !selfDiag.active();   // czerwona ikona przy kazdym problemie (self-diagnostyka, SENSOR_FAIL, OVERHEAT)
+    sc.wifiOk = wifi.connected();
+    sc.mqttOk = mqtt.ready();
     display.update(now, sc);
   }
   updateStatusLed();
