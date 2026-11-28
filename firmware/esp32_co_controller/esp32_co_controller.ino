@@ -37,6 +37,7 @@
 #include <math.h>
 #include "CoPumpLogic.h"
 #include "CoTrend.h"
+#include "CoPresence.h"
 #include "CoDisplay.h"
 
 constexpr const char* FW_VERSION = "1.3R";
@@ -70,7 +71,9 @@ const char* DEVICE_IDENTIFIER = "esp32_co_01";
 constexpr uint8_t RELAY_PIN   = 0;    // HIGH = pompa ON (styk NO: reset/brak zasilania = OFF)
 constexpr uint8_t ONE_WIRE_PIN = 2;   // DS18B20
 constexpr uint8_t TFT_SCK = 21, TFT_MOSI = 19, TFT_CS = 18, TFT_DC = 22, TFT_RST = 23;
-constexpr uint8_t TFT_LED = 1;        // podswietlenie, HIGH na stale
+constexpr uint8_t TFT_LED = 1;        // podswietlenie (wprost na wyprowadzenie LED wyswietlacza); HIGH = wlaczone
+constexpr uint8_t PRESENCE_PIN = 6;   // LD2410B, wyjscie OUT (3,3 V, HIGH = obecnosc); pin 1 sensora (ticket #54)
+constexpr uint32_t BACKLIGHT_OFF_DELAY_MS = 10000UL;   // brak obecnosci przez tyle = podswietlenie wylaczone
 constexpr uint8_t TFT_T_CS = 10;      // dotyk nieaktywny: HIGH
 constexpr uint8_t TFT_T_IRQ = 11;
 
@@ -152,6 +155,8 @@ bool reasonPublishedOnce = false;
 // Trend temperatury zasilania (#52): tylko informacja (encja HA i kolor cyfr), nie wplywa na sterowanie pompa.
 TrendCalc supplyTrend;
 TrendHysteresis supplyTrendDir;
+PresenceBacklight presence;   // podswietlenie wg obecnosci (#54); bez czujnika (OUT nigdy HIGH) ekran swieci
+bool backlightOn = true;
 int supplyIdx = -1, returnIdx = -1;
 bool supplyAssigned = false, returnPresent = false, supplyAmbiguous = false;
 uint8_t supplyRom[8] = {0};
@@ -448,6 +453,9 @@ void setup() {
   pinMode(TFT_T_IRQ, INPUT_PULLUP);
   pinMode(TFT_LED, OUTPUT);
   digitalWrite(TFT_LED, HIGH);
+  pinMode(PRESENCE_PIN, INPUT_PULLDOWN);   // niepodlaczony sensor = LOW (ekran i tak swieci, dopoki OUT nie da HIGH)
+  presence.offDelayMs = BACKLIGHT_OFF_DELAY_MS;
+  presence.begin(millis());
 
   ccSerialBegin(115200);
   delay(300);
@@ -563,6 +571,14 @@ void loop() {
     display.update(now, sc);
   }
   updateStatusLed();
+  {   // podswietlenie wg obecnosci (#54); nie wplywa na sterowanie pompa
+    bool on = presence.update(now, digitalRead(PRESENCE_PIN) == HIGH);
+    if (on != backlightOn) {
+      backlightOn = on;
+      digitalWrite(TFT_LED, on ? HIGH : LOW);
+      CC_LOG("[EKRAN] Podswietlenie %s (obecnosc: %s)\n", on ? "WLACZONE" : "WYLACZONE", on ? "TAK" : "NIE");
+    }
+  }
 
   if (mqtt.ready()) {
     if (now - lastSensorPublish >= SENSOR_PUBLISH_MS) { lastSensorPublish = now; pubMeasurements(); }
