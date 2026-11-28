@@ -7,6 +7,7 @@
 #define LGFX_USE_V1
 #include <LovyanGFX.hpp>
 #include "CoIcons.h"
+#include "CoTrend.h"
 
 class CoLgfx : public lgfx::LGFX_Device {
   lgfx::Panel_ILI9488 _panel;
@@ -59,6 +60,7 @@ struct CoScreen {
   bool supplyValid = false;    int32_t supplyTenths = 0;
   int32_t setpointTenths = 0;
   bool pumpOn = false;         // ikona pompy: zielona = pracuje, biala = stoi
+  TrendDir trendDir = TrendDir::Flat;   // kolor cyfr zasilania: czerwony = rosnie, niebieski = spada, bialy = stabilnie/brak trendu
   bool ctrlOk = true;          // ikona sterownika: zielona = OK, czerwona = problem (self-diagnostyka i flagi aplikacyjne)
   bool wifiOk = false;         // ikona Wi-Fi: niebieska = polaczone, czerwona = brak
   bool mqttOk = false;         // ikona MQTT: niebieska = sesja gotowa, czerwona = brak
@@ -103,7 +105,7 @@ class CoDisplay {
     bool pChanged = !_drawn || s.pressValid != _l.pressValid || (s.pressValid && s.pressHpa != _l.pressHpa);
     bool cChanged = !_drawn || s.supplyValid != _l.supplyValid || (s.supplyValid && s.supplyTenths != _l.supplyTenths) ||
                     s.setpointTenths != _l.setpointTenths || s.pumpOn != _l.pumpOn ||
-                    s.ctrlOk != _l.ctrlOk || s.wifiOk != _l.wifiOk || s.mqttOk != _l.mqttOk;
+                    s.trendDir != _l.trendDir || s.ctrlOk != _l.ctrlOk || s.wifiOk != _l.wifiOk || s.mqttOk != _l.mqttOk;
     if (!tChanged && !hChanged && !pChanged && !cChanged) return;
     _lastDraw = now;
     _drawn = true;
@@ -273,7 +275,10 @@ class CoDisplay {
     int x = kLeftMargin;
     _co.setFont(&fonts::Font7);
     _co.setTextSize(1.5f);
-    _co.setTextColor(TFT_WHITE, TFT_BLACK);
+    uint16_t supplyColor = TFT_WHITE;   // trend (#52): czerwony = rosnie, jasny niebieski = spada (czytelny na czarnym tle)
+    if (st.trendDir == TrendDir::Rising) supplyColor = rgb565(255, 70, 60);
+    else if (st.trendDir == TrendDir::Falling) supplyColor = rgb565(80, 170, 255);
+    _co.setTextColor(supplyColor, TFT_BLACK);
     _co.drawString(supply, x - es.minX, 0);
     x += sW + kUnitGap;
     drawUnit(_co, Unit::DegC, x, es.minY);

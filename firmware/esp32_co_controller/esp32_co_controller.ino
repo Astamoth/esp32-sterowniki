@@ -36,6 +36,7 @@
 #include <Preferences.h>
 #include <math.h>
 #include "CoPumpLogic.h"
+#include "CoTrend.h"
 #include "CoDisplay.h"
 
 constexpr const char* FW_VERSION = "1.3R";
@@ -81,6 +82,7 @@ const char* STATE_SETPOINT_TOPIC = "co/state/nastawa";
 const char* STATE_SUPPLY_TOPIC   = "co/temp_zasilanie";
 const char* STATE_RETURN_TOPIC   = "co/temp_powrot";
 const char* STATE_DELTA_TOPIC    = "co/delta_t";
+const char* STATE_TREND_TOPIC    = "co/trend_zasilania";   // C/min; "None" = brak trendu (ticket #52)
 const char* STATE_PUMP_TOPIC     = "co/pompa/powod";
 
 // ---------------- PARAMETRY ----------------
@@ -147,6 +149,9 @@ bool relayState = false;
 CoReason lastPublishedReason = CoReason::Off;
 bool reasonPublishedOnce = false;
 
+// Trend temperatury zasilania (#52): tylko informacja (encja HA i kolor cyfr), nie wplywa na sterowanie pompa.
+TrendCalc supplyTrend;
+TrendHysteresis supplyTrendDir;
 int supplyIdx = -1, returnIdx = -1;
 bool supplyAssigned = false, returnPresent = false, supplyAmbiguous = false;
 uint8_t supplyRom[8] = {0};
@@ -254,6 +259,8 @@ bool pubMeasurements() {
   float s = sv ? ds.value(supplyIdx) : 0;
   fmtTemp(b, sizeof(b), sv, s);
   bool ok = mqtt.publish(STATE_SUPPLY_TOPIC, b);
+  if (supplyTrend.valid()) snprintf(b, sizeof(b), "%.2f", (double)supplyTrend.perMin()); else snprintf(b, sizeof(b), "None");
+  ok &= mqtt.publish(STATE_TREND_TOPIC, b);
   if (returnPresent) {
     bool rv = ds.valid(returnIdx);
     float r = rv ? ds.value(returnIdx) : 0;
@@ -291,6 +298,11 @@ bool publishDiscovery() {
   e = CcHaEntity(); e.component = "sensor"; e.nodeId = "co"; e.objectId = "temp_zasilanie"; e.uniqueId = "esp32_co_temp_zasilanie";
   e.name = "Temperatura zasilania CO"; e.stateTopic = STATE_SUPPLY_TOPIC; e.unit = "°C"; e.deviceClass = "temperature";
   e.stateClass = "measurement"; e.precision = 1;
+  ok &= publishEntity(e);
+
+  e = CcHaEntity(); e.component = "sensor"; e.nodeId = "co"; e.objectId = "trend_zasilania"; e.uniqueId = "esp32_co_trend_zasilania";
+  e.name = "Trend temperatury zasilania CO"; e.stateTopic = STATE_TREND_TOPIC; e.unit = "°C/min";
+  e.stateClass = "measurement"; e.precision = 2; e.icon = "mdi:chart-line-variant";
   ok &= publishEntity(e);
 
   if (returnPresent) {   // zaslepka: bez czujnika powrotu nie tworzymy encji powrotu i DeltaT
@@ -526,6 +538,11 @@ void loop() {
     if (supplyAssigned) assignReturn();
   }
   ds.loop(now);
+  if (supplyAssigned && !ds.failed(supplyIdx)) {
+    if (ds.takeNewSample(supplyIdx)) supplyTrend.addSample(now, ds.value(supplyIdx));   // kazdy nowy wazny odczyt (ok. co 5 s)
+  } else {
+    supplyTrend.reset();   // brak czujnika lub awaria: brak trendu
+  }
   controlStep(now);
   settings.loop(now);
   idleCounter.loop(now);
@@ -539,6 +556,7 @@ void loop() {
     sc.supplyTenths = sc.supplyValid ? (int32_t)lroundf(ds.value(supplyIdx) * 10.0f) : 0;
     sc.setpointTenths = settings.get((uint8_t)kSetpoint);
     sc.pumpOn = relayState;
+    sc.trendDir = supplyTrendDir.update(supplyTrend.valid(), supplyTrend.perMin());   // kolor cyfr zasilania (z histereza)
     sc.ctrlOk = !selfDiag.active();   // czerwona ikona przy kazdym problemie (self-diagnostyka, SENSOR_FAIL, OVERHEAT)
     sc.wifiOk = wifi.connected();
     sc.mqttOk = mqtt.ready();
