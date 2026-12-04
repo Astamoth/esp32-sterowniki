@@ -1,6 +1,6 @@
 #pragma once
-// Wyswietlacz ILI9488 480x320 (SPI) przez LovyanGFX (1.1R; od 1.3R ikony statusu w wierszu pieca CO): wiersz 1 = temperatura i wilgotnosc z basenu (duze cyfry),
-// wiersz 2 = etykieta (1/3) + cisnienie z basenu (2/3, Font7, do lewej), wiersz 3 = etykieta "piec CO" (1/3) + "{zasilanie} C {nastawa} C" (2/3, Font7) oraz cztery ikony statusu nad nastawa (sterownik, Wi-Fi, MQTT, pompa);
+// Wyswietlacz ILI9488 480x320 (SPI) przez LovyanGFX (1.1R; od 1.3R ikony statusu w wierszu pieca CO, podzial 1/4 : 3/4): wiersz 1 = temperatura i wilgotnosc z basenu (duze cyfry),
+// wiersz 2 = etykieta (1/4) + cisnienie z basenu (3/4, Font7, do lewej), wiersz 3 = etykieta "piec CO" (1/4) + "{zasilanie} C {nastawa} C" (3/4, Font7) oraz cztery ikony statusu nad nastawa (sterownik, Wi-Fi, MQTT, pompa);
 // ikony i nastawa wyrownane do prawej do konca linii poziomej.
 // Konfiguracja zweryfikowana na plytce (test 3). Dotyk: okablowany, nieobslugiwany (T_CS = HIGH).
 // Wyswietlacz NIE moze wplywac na sterowanie pompa: rysujemy tylko przy zmianie wartosci, najwyzej co 300 ms,
@@ -140,8 +140,8 @@ class CoDisplay {
   static constexpr int kLabelY = 8;
   static constexpr int kBigY = 30, kBigW = 240, kBigH = 96;
   static constexpr int kLine1Y = 134;
-  static constexpr int kLabelW = 160;                             // 1/3 szerokosci: etykieta
-  static constexpr int kValW = 320;                               // 2/3 szerokosci: wartosc
+  static constexpr int kLabelW = 120;                             // 1/4 szerokosci: etykieta (do 1.3R 1/3, #49)
+  static constexpr int kValW = 480 - kLabelW;                     // 3/4 szerokosci: wartosc
   static constexpr int kRowH = 72;
   static constexpr int kPressY = 146, kPressH = kRowH;
   static constexpr int kLine2Y = 226;
@@ -151,8 +151,8 @@ class CoDisplay {
   static constexpr int kLineX = 20, kLineW = 440;                 // linie poziome: od x=20 do x=460
   static constexpr int kRightEdge = kLineX + kLineW - kLabelW;    // prawa krawedz tresci w sprite'ie wiersza pieca (= koniec linii)
   // Ikony statusu (#49): rzad 4 ikon w prawym gornym rogu wiersza pieca, prawa krawedz rowno z koncem linii.
-  // Rozmiar ikony kIconPx (20 px) pochodzi z CoIcons.h (tools/mdi_icons.py, SIZE).
-  static constexpr int kIconGap = 3, kIconTop = 0;
+  // Rozmiar ikony kIconPx (28 px) pochodzi z CoIcons.h (tools/mdi_icons.py, SIZE).
+  static constexpr int kIconGap = 4, kIconTop = 0;
   static constexpr int kIconX = kRightEdge - (4 * kIconPx + 3 * kIconGap);
   static constexpr int kSetpointGap = 6;                          // odstep cyfry nastawy - znak stopnia
   // wskazniki do czcionek (typ GFXfont daje dostep do tabeli glifow)
@@ -283,7 +283,9 @@ class CoDisplay {
     Ext es = measure(_co, supply, 1.5f);
     Ext ep = measure(_co, setpoint, 0.6f);
     int sW = es.maxX - es.minX + 1, pW = ep.maxX - ep.minX + 1;
-    int dy = es.maxY - ep.maxY;                                   // nastawa: dolne krawedzie cyfr rowno
+    Ext er = measure(_co, "8", 1.5f);                             // wzorcowa cyfra: polozenie nastawy nie zalezy od tekstu zasilania
+    int dy = er.maxY - ep.maxY;                                   // nastawa: dolna krawedz rowno z dolem cyfr zasilania
+    // (przy "--.-" dolna krawedz napisu to kropka; wczesniej nastawa podnosila sie wtedy pod ikony)
     _co.fillSprite(TFT_BLACK);
     int x = kLeftMargin;
     _co.setFont(&fonts::Font7);
