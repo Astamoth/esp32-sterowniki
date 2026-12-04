@@ -133,7 +133,7 @@ class CoDisplay {
   }
 
  private:
-  enum class Unit : uint8_t { DegC, Percent, Hpa };
+  enum class Unit : uint8_t { DegC, DegCSmall, Percent, Hpa };   // DegCSmall: czcionka jak "hPa" (wiersz pieca CO)
   struct Ext { int minX, maxX, minY, maxY; };   // obszar zapalonych pikseli (widoczne granice napisu)
 
   static constexpr int kLeftX = 0, kRightX = 240;                 // dwie polowki ekranu po 240 px (wiersz 1)
@@ -233,6 +233,7 @@ class CoDisplay {
   // Jednostka z gora wyrownana do gory cyfr (topY = gorna krawedz cyfr w buforze). Zwraca szerokosc jednostki.
   int unitWidth(Unit u) {
     if (u == Unit::Hpa) { _tft.setFont(kUnitFontSmall); return _tft.textWidth("hPa"); }
+    if (u == Unit::DegCSmall) { _tft.setFont(kUnitFontSmall); return 9 + _tft.textWidth("C"); }
     _tft.setFont(kUnitFont);
     return u == Unit::Percent ? _tft.textWidth("%") : 14 + _tft.textWidth("C");
   }
@@ -245,6 +246,10 @@ class CoDisplay {
     } else if (u == Unit::Percent) {
       spr.setFont(kUnitFont);
       spr.drawString("%", x, topY - textTop(kUnitFont, "%"));
+    } else if (u == Unit::DegCSmall) {
+      spr.setFont(kUnitFontSmall);
+      spr.drawCircle(x + 3, topY + 3, 3, TFT_LIGHTGREY);                       // znak stopnia (maly)
+      spr.drawString("C", x + 9, topY - textTop(kUnitFontSmall, "C"));
     } else {
       spr.setFont(kUnitFont);
       spr.drawCircle(x + 5, topY + 5, 5, TFT_LIGHTGREY);                       // znak stopnia
@@ -289,22 +294,14 @@ class CoDisplay {
     _co.setTextColor(supplyColor, TFT_BLACK);
     _co.drawString(supply, x - es.minX, 0);
     x += sW + kUnitGap;
-    drawUnit(_co, Unit::DegC, x, es.minY);
-    _co.setFont(kUnitFontSmall);
-    _co.setTextSize(1);
-    const int smallUnitW = 9 + _co.textWidth("C");                  // maly znak stopnia + "C"
-    x = kRightEdge - smallUnitW - kSetpointGap - pW;
+    drawUnit(_co, Unit::DegCSmall, x, es.minY);   // jak "hPa" w wierszu wyzej (#49)
+    x = kRightEdge - unitWidth(Unit::DegCSmall) - kSetpointGap - pW;
     _co.setFont(&fonts::Font7);
     _co.setTextSize(0.6f);
     _co.setTextColor(TFT_WHITE, TFT_BLACK);
     _co.drawString(setpoint, x - ep.minX, dy);
     x += pW + kSetpointGap;
-    int topP = ep.minY + dy;
-    _co.setTextSize(1);
-    _co.drawCircle(x + 3, topP + 3, 3, TFT_LIGHTGREY);            // znak stopnia (maly)
-    _co.setFont(kUnitFontSmall);
-    _co.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
-    _co.drawString("C", x + 9, topP - textTop(kUnitFontSmall, "C"));
+    drawUnit(_co, Unit::DegCSmall, x, ep.minY + dy);
     drawStatusIcons(st);
     _co.pushSprite(kLabelW, kCoY);
   }
