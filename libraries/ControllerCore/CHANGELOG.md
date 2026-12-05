@@ -1,5 +1,13 @@
 # Zmiany
 
+## 1.5.0 (w testach)
+
+Zgodna wstecz z 1.4.0 (API tylko rozszerzone).
+
+- #60: encje `select`: `CcHaEntity::options` + `optionCount` (JSON `"options": [...]`, tylko gdy podane). Polecenia z selecta
+  obsługuje istniejący `CcCmdKind::Text`. Bez opcji JSON discovery jest identyczny jak w 1.4.0.
+- Testy: `test_v15` (discovery select).
+
 ## 1.4.0
 
 Zgodna wstecz z 1.3.0 (API tylko rozszerzone). Zmiana zachowania: po nieudanym połączeniu z brokerem odstęp prób rośnie (patrz niżej);
