@@ -36,9 +36,11 @@
 #include <Preferences.h>
 #include <math.h>
 #include "CoPumpLogic.h"
+#include "CoTrend.h"
+#include "CoPresence.h"
 #include "CoDisplay.h"
 
-constexpr const char* FW_VERSION = "1.2R";
+constexpr const char* FW_VERSION = "1.3R";
 
 // WEAK_WIFI (ControllerCore 1.4): RSSI ponizej tej wartosci przez 5 min = "Problem sterownika" (0 = wylaczone).
 constexpr int16_t SELFDIAG_WEAK_RSSI_DBM = -80;
@@ -69,7 +71,9 @@ const char* DEVICE_IDENTIFIER = "esp32_co_01";
 constexpr uint8_t RELAY_PIN   = 0;    // HIGH = pompa ON (styk NO: reset/brak zasilania = OFF)
 constexpr uint8_t ONE_WIRE_PIN = 2;   // DS18B20
 constexpr uint8_t TFT_SCK = 21, TFT_MOSI = 19, TFT_CS = 18, TFT_DC = 22, TFT_RST = 23;
-constexpr uint8_t TFT_LED = 1;        // podswietlenie, HIGH na stale
+constexpr uint8_t TFT_LED = 1;        // podswietlenie (wprost na wyprowadzenie LED wyswietlacza); HIGH = wlaczone
+constexpr uint8_t PRESENCE_PIN = 6;   // LD2410B, wyjscie OUT (3,3 V, HIGH = obecnosc); pin 1 sensora (ticket #54)
+constexpr uint32_t BACKLIGHT_OFF_DELAY_MS = 10000UL;   // brak obecnosci przez tyle = podswietlenie wylaczone
 constexpr uint8_t TFT_T_CS = 10;      // dotyk nieaktywny: HIGH
 constexpr uint8_t TFT_T_IRQ = 11;
 
@@ -81,6 +85,7 @@ const char* STATE_SETPOINT_TOPIC = "co/state/nastawa";
 const char* STATE_SUPPLY_TOPIC   = "co/temp_zasilanie";
 const char* STATE_RETURN_TOPIC   = "co/temp_powrot";
 const char* STATE_DELTA_TOPIC    = "co/delta_t";
+const char* STATE_TREND_TOPIC    = "co/trend_zasilania";   // C/min; "None" = brak trendu (ticket #52)
 const char* STATE_PUMP_TOPIC     = "co/pompa/powod";
 
 // ---------------- PARAMETRY ----------------
@@ -147,6 +152,11 @@ bool relayState = false;
 CoReason lastPublishedReason = CoReason::Off;
 bool reasonPublishedOnce = false;
 
+// Trend temperatury zasilania (#52): tylko informacja (encja HA i kolor cyfr), nie wplywa na sterowanie pompa.
+TrendCalc supplyTrend;
+TrendHysteresis supplyTrendDir;
+PresenceBacklight presence;   // podswietlenie wg obecnosci (#54); bez czujnika (OUT nigdy HIGH) ekran swieci
+bool backlightOn = true;
 int supplyIdx = -1, returnIdx = -1;
 bool supplyAssigned = false, returnPresent = false, supplyAmbiguous = false;
 uint8_t supplyRom[8] = {0};
@@ -254,6 +264,8 @@ bool pubMeasurements() {
   float s = sv ? ds.value(supplyIdx) : 0;
   fmtTemp(b, sizeof(b), sv, s);
   bool ok = mqtt.publish(STATE_SUPPLY_TOPIC, b);
+  if (supplyTrend.valid()) snprintf(b, sizeof(b), "%.2f", (double)supplyTrend.perMin()); else snprintf(b, sizeof(b), "None");
+  ok &= mqtt.publish(STATE_TREND_TOPIC, b);
   if (returnPresent) {
     bool rv = ds.valid(returnIdx);
     float r = rv ? ds.value(returnIdx) : 0;
@@ -291,6 +303,11 @@ bool publishDiscovery() {
   e = CcHaEntity(); e.component = "sensor"; e.nodeId = "co"; e.objectId = "temp_zasilanie"; e.uniqueId = "esp32_co_temp_zasilanie";
   e.name = "Temperatura zasilania CO"; e.stateTopic = STATE_SUPPLY_TOPIC; e.unit = "°C"; e.deviceClass = "temperature";
   e.stateClass = "measurement"; e.precision = 1;
+  ok &= publishEntity(e);
+
+  e = CcHaEntity(); e.component = "sensor"; e.nodeId = "co"; e.objectId = "trend_zasilania"; e.uniqueId = "esp32_co_trend_zasilania";
+  e.name = "Trend temperatury zasilania CO"; e.stateTopic = STATE_TREND_TOPIC; e.unit = "°C/min";
+  e.stateClass = "measurement"; e.precision = 2; e.icon = "mdi:chart-line-variant";
   ok &= publishEntity(e);
 
   if (returnPresent) {   // zaslepka: bez czujnika powrotu nie tworzymy encji powrotu i DeltaT
@@ -436,6 +453,9 @@ void setup() {
   pinMode(TFT_T_IRQ, INPUT_PULLUP);
   pinMode(TFT_LED, OUTPUT);
   digitalWrite(TFT_LED, HIGH);
+  pinMode(PRESENCE_PIN, INPUT_PULLDOWN);   // niepodlaczony sensor = LOW (ekran i tak swieci, dopoki OUT nie da HIGH)
+  presence.offDelayMs = BACKLIGHT_OFF_DELAY_MS;
+  presence.begin(millis());
 
   ccSerialBegin(115200);
   delay(300);
@@ -526,6 +546,11 @@ void loop() {
     if (supplyAssigned) assignReturn();
   }
   ds.loop(now);
+  if (supplyAssigned && !ds.failed(supplyIdx)) {
+    if (ds.takeNewSample(supplyIdx)) supplyTrend.addSample(now, ds.value(supplyIdx));   // kazdy nowy wazny odczyt (ok. co 5 s)
+  } else {
+    supplyTrend.reset();   // brak czujnika lub awaria: brak trendu
+  }
   controlStep(now);
   settings.loop(now);
   idleCounter.loop(now);
@@ -539,9 +564,21 @@ void loop() {
     sc.supplyTenths = sc.supplyValid ? (int32_t)lroundf(ds.value(supplyIdx) * 10.0f) : 0;
     sc.setpointTenths = settings.get((uint8_t)kSetpoint);
     sc.pumpOn = relayState;
+    sc.trendDir = supplyTrendDir.update(supplyTrend.valid(), supplyTrend.perMin());   // kolor cyfr zasilania (z histereza)
+    sc.ctrlOk = !selfDiag.active();   // czerwona ikona przy kazdym problemie (self-diagnostyka, SENSOR_FAIL, OVERHEAT)
+    sc.wifiOk = wifi.connected();
+    sc.mqttOk = mqtt.ready();
     display.update(now, sc);
   }
   updateStatusLed();
+  {   // podswietlenie wg obecnosci (#54); nie wplywa na sterowanie pompa
+    bool on = presence.update(now, digitalRead(PRESENCE_PIN) == HIGH);
+    if (on != backlightOn) {
+      backlightOn = on;
+      digitalWrite(TFT_LED, on ? HIGH : LOW);
+      CC_LOG("[EKRAN] Podswietlenie %s (obecnosc: %s)\n", on ? "WLACZONE" : "WYLACZONE", on ? "TAK" : "NIE");
+    }
+  }
 
   if (mqtt.ready()) {
     if (now - lastSensorPublish >= SENSOR_PUBLISH_MS) { lastSensorPublish = now; pubMeasurements(); }
