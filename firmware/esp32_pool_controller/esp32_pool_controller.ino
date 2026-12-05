@@ -133,6 +133,7 @@ bool pvValid = false;          // ostatni odczyt poprawny
 float pvCurrentMa = NAN;
 int32_t irradianceWm2 = 0;
 uint8_t pvFailCount = 0;
+uint32_t pvConfigRewrites = 0;   // ile razy przywrocono konfiguracje INA219 (log diagnostyczny)
 
 // Automatyka pompy obiegowej
 PoolSolarLogic solar;
@@ -529,6 +530,14 @@ void readPv() {
     pvCurrentMa = NAN;
     return;
   }
+  // Po chwilowym zaniku zasilania modulu INA219 wraca do konfiguracji domyslnej (bez usredniania 128 probek):
+  // kontrola rejestru konfiguracji przy kazdym odczycie i ponowny zapis, gdy sie nie zgadza.
+  uint16_t config = 0;
+  if (ina219Read(INA219_REG_CONFIG, config) && config != INA219_CONFIG) {
+    Serial.printf("[INA219] Konfiguracja 0x%04X zamiast 0x%04X: ponowny zapis.\n", (unsigned)config, (unsigned)INA219_CONFIG);
+    ina219Write(INA219_REG_CONFIG, INA219_CONFIG);
+    pvConfigRewrites++;
+  }
   uint16_t raw = 0;
   if (ina219Read(INA219_REG_SHUNT, raw)) {
     pvCurrentMa = (int16_t)raw * 0.1f;   // ze znakiem: ujemny prad = odwrotnie podlaczony panel
@@ -732,10 +741,10 @@ void diagnostics(unsigned long now) {
   Serial.printf("Wi-Fi: %s | reconnecty: %lu\n", wifi.connected() ? "OK" : "BRAK", (unsigned long)wifi.reconnectCount());
   Serial.printf("MQTT: %s | sesja: %s | reconnecty: %lu\n", client.connected() ? "OK" : "BRAK", mqtt.ready() ? "GOTOWA" : "NIEGOTOWA", (unsigned long)mqtt.reconnectCount());
   Serial.printf("Pompa piaskowa: %s | obiegowa: %s\n", pumpSandState ? "ON" : "OFF", pumpCirculationState ? "ON" : "OFF");
-  Serial.printf("Automatyka: tryb %s | stan %s | slonce %s | PV %s %.1f mA = %ld W/m2 | blokada %lu min (poziom %u)\n",
+  Serial.printf("Automatyka: tryb %s | stan %s | slonce %s | PV %s %.1f mA = %ld W/m2 | blokada %lu min (poziom %u) | INA219 konfig. przywrocona: %lu\n",
                 solarModeText(solar.mode()), solarStateText(solar.state()), solar.sun() ? "TAK" : "NIE",
                 (pvAvailable && pvValid) ? "OK" : "BRAK", pvCurrentMa, (long)irradianceWm2,
-                (unsigned long)lockoutMinutes(), (unsigned)solar.lockoutLevel());
+                (unsigned long)lockoutMinutes(), (unsigned)solar.lockoutLevel(), (unsigned long)pvConfigRewrites);
   Serial.printf("Kolejka: %u/%u | odrzucone: %lu\n", mqtt.queueCount(), CcMqttSession::queueSize(), (unsigned long)mqtt.droppedCount());
   Serial.printf("Powod resetu: %s | licznik startow: %lu\n", CcReset::reasonText(), (unsigned long)CcReset::bootCount());
   {
