@@ -1,8 +1,6 @@
 #include <ControllerCore.h>   // biblioteka ControllerCore >= 1.5.0 (5.5R: encja select trybu pompy obiegowej)
 #include <WiFi.h>
 #include <PubSubClient.h>
-#include <OneWire.h>
-#include <DallasTemperature.h>
 #include <Adafruit_AHTX0.h>
 #include <Adafruit_BMP280.h>
 #include <esp_timer.h>
@@ -26,6 +24,8 @@
 //  - 3 awaryjne restarty bez 10 min stabilnej pracy: pompy OFF.
 // Tematy MQTT, unique_id i encje HA z 5.0R bez zmian (5.5R dodaje nowe, z prefiksem kolektor_).
 // Zmiana wzgledem 5.0R: kolejka polecen ma 12 miejsc (bylo 8).
+// 5.5R (ticket #13): DS18B20 przez CcDs18b20 z ControllerCore (biblioteki OneWire i DallasTemperature nie sa juz potrzebne);
+// pojedynczy blad odczytu nie kasuje temperatury (do 2 kolejnych bledow zostaje ostatnia wartosc).
 // 5.5R (ticket #57): automatyka pompy obiegowej w sterowniku: start od naslonecznienia (panel PV + INA219 na I2C),
 // po przeplukaniu kontynuacja od dT za-przed kolektorem, blokada ponownego startu 10/20/40 min (tylko RAM).
 // Tryb pracy auto / reczne ON / reczne OFF (po resecie zawsze auto). Przelacznik "Pompa Obiegowa" z HA
@@ -93,8 +93,11 @@ constexpr uint8_t MAX_UNEXPECTED_RESETS = 3;              // 3. awaryjny restart
 constexpr uint32_t STABLE_RUN_MS = 10UL * 60UL * 1000UL;  // 10 min stabilnej pracy zeruje licznik awarii
 
 // ---------------- CZUJNIKI ----------------
-OneWire oneWire(ONE_WIRE_BUS);
-DallasTemperature waterSensors(&oneWire);
+CcOneWireGpio oneWireBus;      // 5.5R (#13): wlasny 1-Wire i DS18B20 z ControllerCore zamiast OneWire + DallasTemperature
+CcDs18b20 waterSensors;
+int8_t dsBeforeIdx = -1;
+int8_t dsAfterIdx = -1;
+uint32_t dsLastReadCount = 0;
 Adafruit_AHTX0 aht;
 Adafruit_BMP280 bmp;
 WiFiClient espClient;
@@ -102,15 +105,13 @@ PubSubClient client(espClient);
 CcMqttSession mqtt(client);   // sesja MQTT + kolejka polecen (ControllerCore 1.1.0)
 CcHaDiscovery ha;             // builder discovery encji projektu
 
-DeviceAddress czujnikPrzedKolektorem = { 0x28, 0x4F, 0x47, 0xB2, 0x00, 0x00, 0x00, 0x61 };
-DeviceAddress czujnikZaKolektorem   = { 0x28, 0xC8, 0x44, 0x77, 0xB0, 0x24, 0x06, 0x63 };
+const uint8_t czujnikPrzedKolektorem[8] = { 0x28, 0x4F, 0x47, 0xB2, 0x00, 0x00, 0x00, 0x61 };
+const uint8_t czujnikZaKolektorem[8]   = { 0x28, 0xC8, 0x44, 0x77, 0xB0, 0x24, 0x06, 0x63 };
 
 bool ahtAvailable = false;
 bool bmpAvailable = false;
 bool dsBeforeAvailable = false;
 bool dsAfterAvailable = false;
-bool dsConversionPending = false;
-unsigned long dsConversionStarted = 0;
 
 float tempBefore = NAN;
 float tempAfter = NAN;
@@ -150,7 +151,8 @@ CcDiagnostics diag;
 // ---------------- INTERWALY ----------------
 constexpr uint32_t WDT_TIMEOUT_MS = 15000UL;
 constexpr unsigned long SENSOR_INTERVAL_MS = 15000UL;
-constexpr unsigned long DS_CONVERSION_WAIT_MS = 800UL;
+constexpr uint32_t DS_CONVERSION_WAIT_MS = 800UL;     // konwersja 12-bit: maks. 750 ms
+constexpr uint8_t DS_FAIL_LIMIT = 3;                  // tyle kolejnych bledow = czujnik niedostepny (wczesniej trzymana ostatnia wartosc)
 constexpr unsigned long DIAGNOSTIC_INTERVAL_MS = 5UL * 60UL * 1000UL;
 constexpr unsigned long SENSOR_INIT_RETRY_INTERVAL_MS = 60000UL;
 
@@ -557,15 +559,8 @@ int readPercent(uint8_t pin) {
   return constrain(percent, 0, 100);
 }
 
-bool validWaterTemperature(float value) {
-  return isfinite(value) && value != DEVICE_DISCONNECTED_C && value != 85.0f && value >= -55.0f && value <= 125.0f;
-}
-
 void startSensorCycle(unsigned long now) {
   lastSensorCycle = now;
-  waterSensors.requestTemperatures();
-  dsConversionStarted = now;
-  dsConversionPending = true;
 
   rainPercent = readPercent(RAIN_ANALOG);
   lightPercent = readPercent(LIGHT_ANALOG);
@@ -664,24 +659,23 @@ bool publishCurrentSensorStates() {
   return ok;
 }
 
-void finishWaterTemperatureConversion() {
-  if (!dsConversionPending || millis() - dsConversionStarted < DS_CONVERSION_WAIT_MS) return;
-  dsConversionPending = false;
+// DS18B20 (CcDs18b20, ticket #13): konwersja co SENSOR_INTERVAL_MS, odczyt po DS_CONVERSION_WAIT_MS z kontrola CRC.
+// Do DS_FAIL_LIMIT - 1 kolejnych bledow zostaje ostatnia wazna wartosc; potem czujnik niedostepny ("unknown").
+void updateWaterSensor(int8_t idx, const char* label, float& temp, bool& available) {
+  available = idx >= 0 && waterSensors.valid(idx);
+  temp = available ? waterSensors.value(idx) : NAN;
+  if (idx >= 0 && waterSensors.failStreak(idx) > 0) {
+    Serial.printf("[CZUJNIK] DS18B20 %s: blad odczytu (%u z rzedu)%s.\n", label, (unsigned)waterSensors.failStreak(idx),
+                  available ? ", zostaje ostatnia wartosc" : "");
+  }
+}
 
-  float before = waterSensors.getTempC(czujnikPrzedKolektorem);
-  float after = waterSensors.getTempC(czujnikZaKolektorem);
-  dsBeforeAvailable = validWaterTemperature(before);
-  dsAfterAvailable = validWaterTemperature(after);
-  if (dsBeforeAvailable) tempBefore = before;
-  else {
-    tempBefore = NAN;
-    Serial.println("[CZUJNIK] Brak poprawnego odczytu DS18B20 przed kolektorem.");
-  }
-  if (dsAfterAvailable) tempAfter = after;
-  else {
-    tempAfter = NAN;
-    Serial.println("[CZUJNIK] Brak poprawnego odczytu DS18B20 za kolektorem.");
-  }
+void finishWaterTemperatureConversion() {
+  waterSensors.loop(millis());
+  if (waterSensors.readCount() == dsLastReadCount) return;   // brak nowego cyklu odczytu
+  dsLastReadCount = waterSensors.readCount();
+  updateWaterSensor(dsBeforeIdx, "przed kolektorem", tempBefore, dsBeforeAvailable);
+  updateWaterSensor(dsAfterIdx, "za kolektorem", tempAfter, dsAfterAvailable);
   if (mqtt.ready()) publishCurrentSensorStates();
 }
 
@@ -794,13 +788,29 @@ void setup() {
   Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
   Wire.setTimeOut(50);
 
-  waterSensors.begin();
-  waterSensors.setResolution(czujnikPrzedKolektorem, 12);
-  waterSensors.setResolution(czujnikZaKolektorem, 12);
-  waterSensors.setWaitForConversion(false);
-  dsBeforeAvailable = waterSensors.isConnected(czujnikPrzedKolektorem);
-  dsAfterAvailable = waterSensors.isConnected(czujnikZaKolektorem);
-  Serial.printf("[DS18B20] Przed: %s | za: %s\n", dsBeforeAvailable ? "OK" : "BRAK", dsAfterAvailable ? "OK" : "BRAK");
+  oneWireBus.begin(ONE_WIRE_BUS);
+  CcDs18b20Config dsConfig;
+  dsConfig.intervalMs = SENSOR_INTERVAL_MS;
+  dsConfig.convertMs = DS_CONVERSION_WAIT_MS;
+  dsConfig.failLimit = DS_FAIL_LIMIT;
+  waterSensors.begin(oneWireBus, dsConfig);
+  dsBeforeIdx = (int8_t)waterSensors.addSensor(czujnikPrzedKolektorem);
+  dsAfterIdx = (int8_t)waterSensors.addSensor(czujnikZaKolektorem);
+  {
+    // Jednorazowe skanowanie (ok. 100 ms): log adresow ROM na magistrali, diagnostyka montazu.
+    int found = waterSensors.scan();
+    bool before = false, after = false;
+    for (int i = 0; i < found; i++) {
+      const uint8_t* rom = waterSensors.foundRom(i);
+      char text[28];
+      CcDs18b20::formatRom(rom, text, sizeof(text));
+      bool isBefore = memcmp(rom, czujnikPrzedKolektorem, 8) == 0;
+      bool isAfter = memcmp(rom, czujnikZaKolektorem, 8) == 0;
+      before |= isBefore; after |= isAfter;
+      Serial.printf("[DS18B20] Znaleziony %s%s\n", text, isBefore ? " (przed kolektorem)" : isAfter ? " (za kolektorem)" : " (nieprzypisany)");
+    }
+    Serial.printf("[DS18B20] Przed: %s | za: %s\n", before ? "OK" : "BRAK", after ? "OK" : "BRAK");
+  }
 
   ahtAvailable = aht.begin();
   if (!ahtAvailable) Serial.println("[AHT20] Brak czujnika.");
