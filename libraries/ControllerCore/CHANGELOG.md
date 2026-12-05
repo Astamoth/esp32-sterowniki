@@ -2,11 +2,18 @@
 
 ## 1.5.0 (w testach)
 
-Zgodna wstecz z 1.4.0 (API tylko rozszerzone).
+Zgodna wstecz z 1.4.0 (API tylko rozszerzone). Zmiana zachowania: kolejność publikacji „Problem sterownika” (#47, niżej);
+szkice nie wymagają zmian, wystarczy je przebudować z nową biblioteką.
 
 - #60: encje `select`: `CcHaEntity::options` + `optionCount` (JSON `"options": [...]`, tylko gdy podane). Polecenia z selecta
   obsługuje istniejący `CcCmdKind::Text`. Bez opcji JSON discovery jest identyczny jak w 1.4.0.
-- Testy: `test_v15` (discovery select).
+- #47: `ccServiceProblemFlag` publikuje `problem_reason` przed `problem` (nowy helper `ccPublishProblemState`).
+  `ccAddSelfDiagEntries` rejestruje w sesji hook `CcMqttSession::setBeforeOnline`: przy każdej synchronizacji, po `onSync`
+  projektu, a przed `online`, sterownik publikuje świeży `problem_reason` i `problem`. HA po resecie nie widzi już starego `on`
+  z retained. Błąd tej publikacji = synchronizacja nieudana (ponowienie jak dla stanów projektu).
+  Obiekty `CcDiagnostics` i `CcSelfDiag` przekazane do `ccAddSelfDiagEntries` muszą żyć do końca programu (w szkicach są globalne).
+  `golden_trace.txt` bez zmian (test regresji nie używa `ccAddSelfDiagEntries`).
+- Testy: `test_v15` (discovery select, kolejność publikacji i stan przed online).
 
 ## 1.4.0
 

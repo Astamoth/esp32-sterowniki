@@ -19,7 +19,7 @@ g++ $FLAGS test_v13.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_v13
 echo "== test_v14 (nowosci 1.4.0: backoff polaczenia, WEAK_WIFI, domyslne progi) =="
 g++ $FLAGS test_v14.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_v14
 /tmp/cc_test_v14
-echo "== test_v15 (nowosci 1.5.0: encje select) =="
+echo "== test_v15 (nowosci 1.5.0: encje select, Problem sterownika przed online) =="
 g++ $FLAGS test_v15.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_v15
 /tmp/cc_test_v15
 echo "== test_golden (regresja: slad sesji i self-diag kontra golden_trace.txt) =="

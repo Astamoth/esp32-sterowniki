@@ -5,6 +5,7 @@
 #include <math.h>
 
 CcMqttSession* CcMqttSession::s_instance = nullptr;
+CcMqttSession::BeforeOnlineFn CcMqttSession::s_beforeOnline;
 
 void CcMqttSession::onMessageStatic(char* topic, uint8_t* payload, unsigned int length) {
   if (s_instance) s_instance->onMessage(topic, payload, length);
@@ -242,6 +243,10 @@ bool CcMqttSession::synchronize() {
   // Najpierw stany (hook projektu). Dopiero pelna synchronizacja pozwala oglosic sterownik jako online.
   if (_sync && !_sync()) {
     CC_LOG("[MQTT] State sync failed; session not ready.\n");
+    return false;
+  }
+  if (s_beforeOnline && !s_beforeOnline(publisher())) {   // 1.5.0 (#47)
+    CC_LOG("[MQTT] Pre-online publish failed; session not ready.\n");
     return false;
   }
   if (!_client.publish(_cfg.availabilityTopic, "online", true)) {
