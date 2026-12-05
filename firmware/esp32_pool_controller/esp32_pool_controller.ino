@@ -1,4 +1,4 @@
-#include <ControllerCore.h>   // biblioteka ControllerCore 1.1.0 (watchdog, Wi-Fi, OTA, RTC, sesja MQTT, diagnostyka)
+#include <ControllerCore.h>   // biblioteka ControllerCore >= 1.5.0 (5.5R: encja select trybu pompy obiegowej)
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <OneWire.h>
@@ -16,6 +16,7 @@
 // Sesja MQTT (polaczenie, synchronizacja, kolejka polecen) i discovery encji projektu pochodza
 // z biblioteki ControllerCore 1.1.0 (zainstaluj ControllerCore-1.1.0.zip), razem z watchdogiem,
 // Wi-Fi, OTA, reset/RTC, diagnostyka i self-diagnostyka.
+// 5.5R wymaga ControllerCore 1.5.0 (pole options w CcHaEntity).
 // Platforma docelowa: ESP32-WROOM-32U, Arduino-ESP32 3.x
 // Przekazniki pomp: aktywne HIGH (HIGH=ON, LOW=OFF).
 //
@@ -443,7 +444,13 @@ bool publishSolarDiscovery() {
   e.name = "Blokada startu pompy obiegowej"; e.stateTopic = STATE_LOCKOUT_TOPIC; e.unit = "min"; e.icon = "mdi:timer-lock-outline";
   ok &= ha.publish(e, mqtt.publisher());
 
-  // TODO(#57): encja trybu (select albo przelacznik) po decyzji w watku.
+  // Tryb pracy (select, ControllerCore 1.5.0): opcje = teksty solarModeText(), polecenie tekstowe na CMD_MODE_TOPIC.
+  static const char* const MODE_OPTIONS[] = {
+    solarModeText(SolarMode::Auto), solarModeText(SolarMode::ManualOn), solarModeText(SolarMode::ManualOff) };
+  e = CcHaEntity(); e.component = "select"; e.nodeId = "kolektor"; e.objectId = "tryb_obiegowej"; e.uniqueId = "kolektor_tryb_obiegowej";
+  e.name = "Tryb pompy obiegowej"; e.stateTopic = STATE_MODE_TOPIC; e.commandTopic = CMD_MODE_TOPIC; e.icon = "mdi:pump";
+  e.options = MODE_OPTIONS; e.optionCount = 3;
+  ok &= ha.publish(e, mqtt.publisher());
   return ok;
 }
 
