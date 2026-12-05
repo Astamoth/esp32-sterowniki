@@ -54,4 +54,5 @@ Paczki ZIP do instalacji ręcznej: `tools/build_zips.sh` (wynik w `dist/`, poza 
 ```
 bash libraries/ControllerCore/extras/host_test/run.sh
 g++ -std=c++17 -I firmware/esp32_co_controller tests/co_pump_logic/test_CoPumpLogic.cpp -o /tmp/t && /tmp/t
+g++ -std=c++17 -I firmware/esp32_pool_controller tests/pool_solar_logic/test_PoolSolarLogic.cpp -o /tmp/t && /tmp/t
 ```
