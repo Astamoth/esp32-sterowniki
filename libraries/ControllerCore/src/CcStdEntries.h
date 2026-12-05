@@ -138,15 +138,29 @@ inline void ccAddResetEntries(CcDiagnostics& d, CcRtcState* rtc = nullptr, const
   ccAddBootCountEntry(d, n);
   if (rtc) ccAddRestoreDecisionEntry(d, *rtc, n);
 }
+// 1.5.0 (#47): opis przyczyny PRZED flaga, zeby automatyzacja uruchomiona na "on" widziala aktualny opis.
+inline bool ccPublishProblemState(CcDiagnostics& d, CcSelfDiag& sd, const CcPublishFn& publish) {
+  if (!d.publishEntry("problem_reason", publish) || !d.publishEntry("problem", publish)) return false;
+  sd.markPublished();
+  return true;
+}
+
 // loop_max_ms, problem_reason, problem (binary_sensor)
+// 1.5.0 (#47): rejestruje tez publikacje stanu "Problem sterownika" w synchronizacji sesji MQTT przed "online",
+// zeby HA po resecie nie pokazal starego "on" z retained.
 inline void ccAddSelfDiagEntries(CcDiagnostics& d, CcSelfDiag& sd, const CcStdNames& n = CcStdNames()) {
   ccAddLoopMaxEntry(d, sd, n);
   ccAddProblemReasonEntry(d, sd, n);
   ccAddProblemEntry(d, sd, n);
+#ifdef CC_STD_ENTRIES_HAS_MQTT
+  CcDiagnostics* dp = &d;
+  CcSelfDiag* sp = &sd;
+  CcMqttSession::setBeforeOnline([dp, sp](const CcPublishFn& publish) { return ccPublishProblemState(*dp, *sp, publish); });
+#endif
 }
 
 // Flaga "Problem sterownika" jest wysylana od razu po zmianie (1.1.0). Wywoluj w loop() po selfDiag.endLoop().
 inline void ccServiceProblemFlag(CcDiagnostics& d, CcSelfDiag& sd, const CcPublishFn& publish, bool sessionReady) {
   if (!sd.changed() || !sessionReady) return;
-  if (d.publishEntry("problem", publish) && d.publishEntry("problem_reason", publish)) sd.markPublished();
+  ccPublishProblemState(d, sd, publish);   // 1.5.0 (#47): opis przed flaga
 }

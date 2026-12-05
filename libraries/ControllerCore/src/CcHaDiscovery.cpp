@@ -36,6 +36,11 @@ bool CcHaDiscovery::build(const CcHaEntity& e, char* topic, size_t topicSize, ch
     w.kvNum("max", e.maxValue, dec);
     w.kvNum("step", e.step, dec);
   }
+  if (e.options && e.optionCount > 0) {
+    w.beginArrayKey("options");
+    for (uint8_t i = 0; i < e.optionCount; i++) w.item(e.options[i]);
+    w.endArray();
+  }
   if (e.precision >= 0) w.kvInt("suggested_display_precision", e.precision);
   if (e.optimistic >= 0) w.kvBool("optimistic", e.optimistic != 0);
   if (e.reportsPosition >= 0) w.kvBool("reports_position", e.reportsPosition != 0);

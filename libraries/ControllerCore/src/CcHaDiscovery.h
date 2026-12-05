@@ -32,6 +32,8 @@ struct CcHaEntity {
   int8_t precision = -1;              // 1.2.0: suggested_display_precision (-1 = pomin); tez dla sensor
   int8_t optimistic = -1;             // -1 = pomin, 0 = false, 1 = true
   int8_t reportsPosition = -1;        // -1 = pomin, 0 = false, 1 = true
+  const char* const* options = nullptr;   // 1.5.0: select: lista opcji ("options"); wysylana tylko gdy optionCount > 0
+  uint8_t optionCount = 0;
 };
 
 // Generyczny builder konfiguracji discovery. Blok "device", dostepnosc (availability) i prefix discovery
