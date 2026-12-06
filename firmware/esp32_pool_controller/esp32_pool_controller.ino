@@ -26,6 +26,7 @@
 // Zmiana wzgledem 5.0R: kolejka polecen ma 12 miejsc (bylo 8).
 // 5.5R (ticket #13): DS18B20 przez CcDs18b20 z ControllerCore (biblioteki OneWire i DallasTemperature nie sa juz potrzebne);
 // pojedynczy blad odczytu nie kasuje temperatury (do 2 kolejnych bledow zostaje ostatnia wartosc).
+// 5.5R (ticket #57): fotorezystor (GPIO 35) i encja "Natezenie swiatla" usuniete.
 // 5.5R (ticket #57): automatyka pompy obiegowej w sterowniku: start od naslonecznienia (panel PV + INA219 na I2C),
 // po przeplukaniu kontynuacja od dT za-przed kolektorem, blokada ponownego startu 10/20/40 min (tylko RAM).
 // Tryb pracy auto / reczne ON / reczne OFF (select w HA, po resecie zawsze auto). Przelacznik "Pompa Obiegowa"
@@ -65,7 +66,7 @@ constexpr uint8_t RELAY_PIASKOWA = 25; // HIGH=ON
 constexpr uint8_t RELAY_OBIEGOWA = 26; // HIGH=ON
 constexpr uint8_t RAIN_DIGITAL   = 32; // Odczyt diagnostyczny; logika procentowa jak v3.1
 constexpr uint8_t RAIN_ANALOG    = 34;
-constexpr uint8_t LIGHT_ANALOG   = 35;
+// GPIO 35 (dawny fotorezystor) wolny od 5.5R: naslonecznienie mierzy panel PV (ticket #57).
 constexpr uint8_t I2C_SDA_PIN    = 21;
 constexpr uint8_t I2C_SCL_PIN    = 22;
 
@@ -119,7 +120,6 @@ float airTemperature = NAN;
 float airHumidity = NAN;
 float pressureHPa = NAN;
 int rainPercent = -1;
-int lightPercent = -1;
 bool rainDetected = false;
 bool rainStateInitialized = false;
 
@@ -464,7 +464,9 @@ bool publishDiscovery() {
   ok &= mqtt.publish("homeassistant/switch/kolektor/pompa_obiegowa/config", "", true);
   ok &= publishDiscoveryEntity("binary_sensor", "deszcz_bin", "Wykrywanie deszczu", "kolektor/deszcz/stan", nullptr, "moisture");
   ok &= publishDiscoveryEntity("sensor", "deszcz_analog", "Intensywnosc deszczu", "kolektor/deszcz/analog", nullptr, nullptr, "%");
-  ok &= publishDiscoveryEntity("sensor", "swiatlo_analog", "Natezenie swiatla", "kolektor/swiatlo/stan", nullptr, nullptr, "%");
+  // 5.5R (#57): fotorezystor odlaczony; pusty retained config i stan usuwaja encje "Natezenie swiatla" z HA.
+  ok &= mqtt.publish("homeassistant/sensor/kolektor/swiatlo_analog/config", "", true);
+  ok &= mqtt.publish("kolektor/swiatlo/stan", "", true);
   ok &= publishDiscoveryEntity("sensor", "aht_temp", "Temperatura powietrza", "kolektor/aht/temp", nullptr, "temperature", "°C", "measurement");
   ok &= publishDiscoveryEntity("sensor", "aht_humidity", "Wilgotnosc powietrza", "kolektor/aht/humidity", nullptr, "humidity", "%", "measurement");
   ok &= publishDiscoveryEntity("sensor", "bmp_pressure", "Cisnienie atmosferyczne", "kolektor/bmp/pressure", nullptr, "pressure", "hPa", "measurement");
@@ -571,7 +573,6 @@ void startSensorCycle(unsigned long now) {
   lastSensorCycle = now;
 
   rainPercent = readPercent(RAIN_ANALOG);
-  lightPercent = readPercent(LIGHT_ANALOG);
   readPv();
   int rainDigitalRaw = digitalRead(RAIN_DIGITAL);
   (void)rainDigitalRaw; // Zachowany odczyt pinu; prog deszczu bazuje na analogowym % jak w v3.1.
@@ -645,10 +646,6 @@ bool publishCurrentSensorStates() {
     char value[8]; snprintf(value, sizeof(value), "%d", rainPercent);
     ok &= publishText("kolektor/deszcz/analog", value);
     ok &= publishText("kolektor/deszcz/stan", rainDetected ? "ON" : "OFF");
-  }
-  if (lightPercent >= 0) {
-    char value[8]; snprintf(value, sizeof(value), "%d", lightPercent);
-    ok &= publishText("kolektor/swiatlo/stan", value);
   }
   ok &= publishFloat("kolektor/aht/temp", airTemperature, ahtAvailable && isfinite(airTemperature));
   ok &= publishFloat("kolektor/aht/humidity", airHumidity, ahtAvailable && isfinite(airHumidity));
