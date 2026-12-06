@@ -73,7 +73,7 @@ actions:
               title: '⚠️ {{ dev_name }}: problem'
               message: '{{ reason_text | trim }}'
               data:
-                tag: sterownik_{{ dev_id }}
+                tag: sterownik_{{ dev_id }}_problem
                 group: sterowniki
       - conditions:
           - condition: trigger
@@ -86,7 +86,7 @@ actions:
                 Sterownik jest niedostępny od ponad 10 minut. Sprawdź zasilanie
                 i Wi-Fi.
               data:
-                tag: sterownik_{{ dev_id }}
+                tag: sterownik_{{ dev_id }}_offline
                 group: sterowniki
       - conditions:
           - condition: trigger
@@ -101,7 +101,7 @@ actions:
               title: '✅ {{ dev_name }}: łączność wróciła'
               message: Sterownik jest ponownie dostępny.
               data:
-                tag: sterownik_{{ dev_id }}
+                tag: sterownik_{{ dev_id }}_ok
                 group: sterowniki
 mode: queued
 max: 10
