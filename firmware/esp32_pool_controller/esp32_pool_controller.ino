@@ -184,11 +184,9 @@ const char* STATE_DT_TOPIC = "kolektor/dt";
 // =====================================================
 // PUBLIKACJA MQTT – retained state
 // =====================================================
+// Wszystkie publikacje przez CcMqttSession (sprawdza polaczenie, loguje bledy).
 bool publishText(const char* topic, const char* payload, bool retained = true) {
-  if (!client.connected()) return false;
-  bool ok = client.publish(topic, payload, retained);
-  if (!ok) Serial.printf("[MQTT] Blad publikacji: %s\n", topic);
-  return ok;
+  return mqtt.publish(topic, payload, retained);
 }
 
 bool publishPumpStates() {
@@ -281,9 +279,9 @@ bool publishSolarStates() {
   char value[12];
   uint32_t lockMin = lockoutMinutes();
   snprintf(value, sizeof(value), "%lu", (unsigned long)lockMin);
-  bool ok = mqtt.publish(STATE_MODE_TOPIC, solarModeText(solar.mode()));
-  ok &= mqtt.publish(STATE_SOLAR_TOPIC, solarStateText(solar.state()));
-  ok &= mqtt.publish(STATE_LOCKOUT_TOPIC, value);
+  bool ok = publishText(STATE_MODE_TOPIC, solarModeText(solar.mode()));
+  ok &= publishText(STATE_SOLAR_TOPIC, solarStateText(solar.state()));
+  ok &= publishText(STATE_LOCKOUT_TOPIC, value);
   if (ok) {
     lastPublishedMode = solar.mode();
     lastPublishedSolarState = solar.state();
@@ -386,91 +384,89 @@ void setupDiagnostics() {
 }
 
 // =====================================================
-// HOME ASSISTANT DISCOVERY – encje projektu (jak w 4.5R)
+// HOME ASSISTANT DISCOVERY – encje projektu
 // =====================================================
-bool publishDiscoveryEntity(const char* component, const char* uniqueId,
-                            const char* name, const char* stateTopic,
-                            const char* commandTopic = nullptr,
-                            const char* deviceClass = nullptr,
-                            const char* unit = nullptr,
-                            const char* stateClass = nullptr) {
+// Wspolna podstawa encji: homeassistant/<component>/kolektor/<objectId>/config. Pola dodatkowe (klasa, jednostka,
+// ikona, precyzja, opcje) ustawia sie w miejscu uzycia. Encje z 5.0R maja unique_id rowny objectId (bez zmian),
+// encje od 5.5R maja unique_id z prefiksem "kolektor_".
+CcHaEntity kolektorEntity(const char* component, const char* objectId, const char* uniqueId,
+                          const char* name, const char* stateTopic) {
   CcHaEntity e;
   e.component = component;
-  e.nodeId = "kolektor";            // homeassistant/<component>/kolektor/<uniqueId>/config
-  e.objectId = uniqueId;
+  e.nodeId = "kolektor";
+  e.objectId = objectId;
   e.uniqueId = uniqueId;
   e.name = name;
   e.stateTopic = stateTopic;
-  if (commandTopic) {
-    e.commandTopic = commandTopic;
-    e.payloadOn = "ON";
-    e.payloadOff = "OFF";
-    e.optimistic = 0;
-  }
-  e.deviceClass = deviceClass;
-  e.unit = unit;
-  e.stateClass = stateClass;
-  return ha.publish(e, mqtt.publisher());
+  return e;
 }
 
-// 5.5R (ticket #57): encje automatyki pompy obiegowej i panelu PV.
-bool publishSolarDiscovery() {
+// Czujnik pomiarowy (state_class: measurement).
+CcHaEntity kolektorMeasurement(const char* objectId, const char* uniqueId, const char* name, const char* stateTopic,
+                               const char* deviceClass, const char* unit) {
+  CcHaEntity e = kolektorEntity("sensor", objectId, uniqueId, name, stateTopic);
+  e.deviceClass = deviceClass;
+  e.unit = unit;
+  e.stateClass = "measurement";
+  return e;
+}
+
+bool publishEntity(const CcHaEntity& e) { return ha.publish(e, mqtt.publisher()); }
+
+bool publishDiscovery() {
   bool ok = true;
   CcHaEntity e;
 
-  e = CcHaEntity(); e.component = "sensor"; e.nodeId = "kolektor"; e.objectId = "naslonecznienie"; e.uniqueId = "kolektor_naslonecznienie";
-  e.name = "Naslonecznienie"; e.stateTopic = STATE_IRRADIANCE_TOPIC; e.deviceClass = "irradiance"; e.unit = "W/m²";
-  e.stateClass = "measurement"; e.precision = 0;
-  ok &= ha.publish(e, mqtt.publisher());
+  // ---- encje z 5.0R (unique_id i tematy bez zmian) ----
+  ok &= publishEntity(kolektorMeasurement("temp_przed", "temp_przed", "Temperatura przed kolektorem", "kolektor/temp_przed", "temperature", "°C"));
+  ok &= publishEntity(kolektorMeasurement("temp_za", "temp_za", "Temperatura za kolektorem", "kolektor/temp_za", "temperature", "°C"));
 
-  e = CcHaEntity(); e.component = "sensor"; e.nodeId = "kolektor"; e.objectId = "pv_prad"; e.uniqueId = "kolektor_pv_prad";
-  e.name = "Prad panelu PV"; e.stateTopic = STATE_PV_CURRENT_TOPIC; e.deviceClass = "current"; e.unit = "mA";
-  e.stateClass = "measurement"; e.precision = 1;
-  ok &= ha.publish(e, mqtt.publisher());
+  e = kolektorEntity("switch", "pompa_piaskowa", "pompa_piaskowa", "Pompa Piaskowa", STATE_SAND_TOPIC);
+  e.commandTopic = CMD_SAND_TOPIC; e.payloadOn = "ON"; e.payloadOff = "OFF"; e.optimistic = 0;
+  ok &= publishEntity(e);
 
-  e = CcHaEntity(); e.component = "sensor"; e.nodeId = "kolektor"; e.objectId = "zysk_dt"; e.uniqueId = "kolektor_zysk_dt";
-  e.name = "Zysk kolektora dT"; e.stateTopic = STATE_DT_TOPIC; e.unit = "K";
-  e.stateClass = "measurement"; e.precision = 1; e.icon = "mdi:thermometer-lines";
-  ok &= ha.publish(e, mqtt.publisher());
+  e = kolektorEntity("binary_sensor", "deszcz_bin", "deszcz_bin", "Wykrywanie deszczu", "kolektor/deszcz/stan");
+  e.deviceClass = "moisture";
+  ok &= publishEntity(e);
 
-  e = CcHaEntity(); e.component = "sensor"; e.nodeId = "kolektor"; e.objectId = "automatyka_stan"; e.uniqueId = "kolektor_automatyka_stan";
-  e.name = "Stan automatyki pompy obiegowej"; e.stateTopic = STATE_SOLAR_TOPIC; e.icon = "mdi:state-machine";
-  ok &= ha.publish(e, mqtt.publisher());
+  e = kolektorEntity("sensor", "deszcz_analog", "deszcz_analog", "Intensywnosc deszczu", "kolektor/deszcz/analog");
+  e.unit = "%";
+  ok &= publishEntity(e);
 
-  e = CcHaEntity(); e.component = "sensor"; e.nodeId = "kolektor"; e.objectId = "automatyka_blokada"; e.uniqueId = "kolektor_automatyka_blokada";
-  e.name = "Blokada startu pompy obiegowej"; e.stateTopic = STATE_LOCKOUT_TOPIC; e.unit = "min"; e.icon = "mdi:timer-lock-outline";
-  ok &= ha.publish(e, mqtt.publisher());
+  ok &= publishEntity(kolektorMeasurement("aht_temp", "aht_temp", "Temperatura powietrza", "kolektor/aht/temp", "temperature", "°C"));
+  ok &= publishEntity(kolektorMeasurement("aht_humidity", "aht_humidity", "Wilgotnosc powietrza", "kolektor/aht/humidity", "humidity", "%"));
+  ok &= publishEntity(kolektorMeasurement("bmp_pressure", "bmp_pressure", "Cisnienie atmosferyczne", "kolektor/bmp/pressure", "pressure", "hPa"));
 
-  // Stan pracy pompy obiegowej wynika ze stanu automatyki (PRZEPLUKANIE / PRACA / RECZNIE_ON = pracuje).
-  // binary_sensor z wersji testowej 5.5R usuniety: pusty retained config kasuje encje z HA.
-  ok &= mqtt.publish("homeassistant/binary_sensor/kolektor/pompa_obiegowa_stan/config", "", true);
+  // ---- 5.5R (ticket #57): panel PV i automatyka pompy obiegowej ----
+  e = kolektorMeasurement("naslonecznienie", "kolektor_naslonecznienie", "Naslonecznienie", STATE_IRRADIANCE_TOPIC, "irradiance", "W/m²");
+  e.precision = 0;
+  ok &= publishEntity(e);
+
+  e = kolektorMeasurement("pv_prad", "kolektor_pv_prad", "Prad panelu PV", STATE_PV_CURRENT_TOPIC, "current", "mA");
+  e.precision = 1;
+  ok &= publishEntity(e);
+
+  e = kolektorMeasurement("zysk_dt", "kolektor_zysk_dt", "Zysk kolektora dT", STATE_DT_TOPIC, nullptr, "K");
+  e.precision = 1; e.icon = "mdi:thermometer-lines";
+  ok &= publishEntity(e);
+
+  // Stan automatyki; z niego wynika tez, czy pompa pracuje (PRZEPLUKANIE / PRACA / RECZNIE_ON).
+  e = kolektorEntity("sensor", "automatyka_stan", "kolektor_automatyka_stan", "Stan automatyki pompy obiegowej", STATE_SOLAR_TOPIC);
+  e.icon = "mdi:state-machine";
+  ok &= publishEntity(e);
+
+  e = kolektorEntity("sensor", "automatyka_blokada", "kolektor_automatyka_blokada", "Blokada startu pompy obiegowej", STATE_LOCKOUT_TOPIC);
+  e.unit = "min"; e.icon = "mdi:timer-lock-outline";
+  ok &= publishEntity(e);
 
   // Tryb pracy (select, ControllerCore 1.5.0): opcje = teksty solarModeText(), polecenie tekstowe na CMD_MODE_TOPIC.
   static const char* const MODE_OPTIONS[] = {
     solarModeText(SolarMode::Auto), solarModeText(SolarMode::ManualOn), solarModeText(SolarMode::ManualOff) };
-  e = CcHaEntity(); e.component = "select"; e.nodeId = "kolektor"; e.objectId = "tryb_obiegowej"; e.uniqueId = "kolektor_tryb_obiegowej";
-  e.name = "Tryb pompy obiegowej"; e.stateTopic = STATE_MODE_TOPIC; e.commandTopic = CMD_MODE_TOPIC; e.icon = "mdi:pump";
+  e = kolektorEntity("select", "tryb_obiegowej", "kolektor_tryb_obiegowej", "Tryb pompy obiegowej", STATE_MODE_TOPIC);
+  e.commandTopic = CMD_MODE_TOPIC; e.icon = "mdi:pump";
   e.options = MODE_OPTIONS; e.optionCount = 3;
-  ok &= ha.publish(e, mqtt.publisher());
-  return ok;
-}
+  ok &= publishEntity(e);
 
-bool publishDiscovery() {
-  bool ok = true;
-  ok &= publishDiscoveryEntity("sensor", "temp_przed", "Temperatura przed kolektorem", "kolektor/temp_przed", nullptr, "temperature", "°C", "measurement");
-  ok &= publishDiscoveryEntity("sensor", "temp_za", "Temperatura za kolektorem", "kolektor/temp_za", nullptr, "temperature", "°C", "measurement");
-  ok &= publishDiscoveryEntity("switch", "pompa_piaskowa", "Pompa Piaskowa", STATE_SAND_TOPIC, CMD_SAND_TOPIC);
-  // 5.5R: przelacznik "Pompa Obiegowa" usuniety (sterowanie przez tryb); pusty retained config usuwa encje z HA.
-  ok &= mqtt.publish("homeassistant/switch/kolektor/pompa_obiegowa/config", "", true);
-  ok &= publishDiscoveryEntity("binary_sensor", "deszcz_bin", "Wykrywanie deszczu", "kolektor/deszcz/stan", nullptr, "moisture");
-  ok &= publishDiscoveryEntity("sensor", "deszcz_analog", "Intensywnosc deszczu", "kolektor/deszcz/analog", nullptr, nullptr, "%");
-  // 5.5R (#57): fotorezystor odlaczony; pusty retained config i stan usuwaja encje "Natezenie swiatla" z HA.
-  ok &= mqtt.publish("homeassistant/sensor/kolektor/swiatlo_analog/config", "", true);
-  ok &= mqtt.publish("kolektor/swiatlo/stan", "", true);
-  ok &= publishDiscoveryEntity("sensor", "aht_temp", "Temperatura powietrza", "kolektor/aht/temp", nullptr, "temperature", "°C", "measurement");
-  ok &= publishDiscoveryEntity("sensor", "aht_humidity", "Wilgotnosc powietrza", "kolektor/aht/humidity", nullptr, "humidity", "%", "measurement");
-  ok &= publishDiscoveryEntity("sensor", "bmp_pressure", "Cisnienie atmosferyczne", "kolektor/bmp/pressure", nullptr, "pressure", "hPa", "measurement");
-  ok &= publishSolarDiscovery();
   if (!diag.publishDiscovery(mqtt.publisher())) ok = false; // encje diagnostyczne z biblioteki
   return ok;
 }
@@ -630,10 +626,10 @@ void startSensorCycle(unsigned long now) {
   }
 }
 
-bool publishFloat(const char* topic, float value, bool valid) {
+bool publishFloat(const char* topic, float value, bool valid, uint8_t decimals = 2) {
   if (!valid || !isfinite(value)) return publishText(topic, "unknown");
   char payload[24];
-  snprintf(payload, sizeof(payload), "%.2f", value);
+  snprintf(payload, sizeof(payload), "%.*f", (int)decimals, value);
   return publishText(topic, payload);
 }
 
@@ -652,15 +648,11 @@ bool publishCurrentSensorStates() {
   ok &= publishFloat("kolektor/bmp/pressure", pressureHPa, bmpAvailable && isfinite(pressureHPa));
 
   // 5.5R (ticket #57): panel PV i zysk kolektora
-  char value[16];
   bool pvOk = pvAvailable && pvValid && isfinite(pvCurrentMa);
-  if (pvOk) snprintf(value, sizeof(value), "%.1f", pvCurrentMa);
-  ok &= mqtt.publish(STATE_PV_CURRENT_TOPIC, pvOk ? value : "unknown");
-  if (pvOk) snprintf(value, sizeof(value), "%ld", (long)irradianceWm2);
-  ok &= mqtt.publish(STATE_IRRADIANCE_TOPIC, pvOk ? value : "unknown");
+  ok &= publishFloat(STATE_PV_CURRENT_TOPIC, pvCurrentMa, pvOk, 1);
+  ok &= publishFloat(STATE_IRRADIANCE_TOPIC, (float)irradianceWm2, pvOk, 0);
   bool dtOk = dsBeforeAvailable && dsAfterAvailable && isfinite(tempBefore) && isfinite(tempAfter);
-  if (dtOk) snprintf(value, sizeof(value), "%.2f", tempAfter - tempBefore);
-  ok &= mqtt.publish(STATE_DT_TOPIC, dtOk ? value : "unknown");
+  ok &= publishFloat(STATE_DT_TOPIC, tempAfter - tempBefore, dtOk);
   return ok;
 }
 
