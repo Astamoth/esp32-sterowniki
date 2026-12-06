@@ -29,7 +29,7 @@
 // 5.5R (ticket #57): automatyka pompy obiegowej w sterowniku: start od naslonecznienia (panel PV + INA219 na I2C),
 // po przeplukaniu kontynuacja od dT za-przed kolektorem, blokada ponownego startu 10/20/40 min (tylko RAM).
 // Tryb pracy auto / reczne ON / reczne OFF (select w HA, po resecie zawsze auto). Przelacznik "Pompa Obiegowa"
-// i temat kolektor/cmd/obiegowa usuniete; stan przekaznika jako binary_sensor. Automatyka dziala bez Wi-Fi i MQTT.
+// i temat kolektor/cmd/obiegowa usuniete; czy pompa pracuje, widac w stanie automatyki. Automatyka dziala bez Wi-Fi i MQTT.
 // =====================================================
 
 constexpr const char* FW_VERSION = "5.5R";
@@ -441,11 +441,9 @@ bool publishSolarDiscovery() {
   e.name = "Blokada startu pompy obiegowej"; e.stateTopic = STATE_LOCKOUT_TOPIC; e.unit = "min"; e.icon = "mdi:timer-lock-outline";
   ok &= ha.publish(e, mqtt.publisher());
 
-  // Stan przekaznika pompy obiegowej (tylko odczyt; ten sam temat co dawny przelacznik).
-  e = CcHaEntity(); e.component = "binary_sensor"; e.nodeId = "kolektor"; e.objectId = "pompa_obiegowa_stan"; e.uniqueId = "kolektor_pompa_obiegowa_stan";
-  e.name = "Pompa Obiegowa"; e.stateTopic = STATE_CIRC_TOPIC; e.payloadOn = "ON"; e.payloadOff = "OFF";
-  e.deviceClass = "running"; e.icon = "mdi:pump";
-  ok &= ha.publish(e, mqtt.publisher());
+  // Stan pracy pompy obiegowej wynika ze stanu automatyki (PRZEPLUKANIE / PRACA / RECZNIE_ON = pracuje).
+  // binary_sensor z wersji testowej 5.5R usuniety: pusty retained config kasuje encje z HA.
+  ok &= mqtt.publish("homeassistant/binary_sensor/kolektor/pompa_obiegowa_stan/config", "", true);
 
   // Tryb pracy (select, ControllerCore 1.5.0): opcje = teksty solarModeText(), polecenie tekstowe na CMD_MODE_TOPIC.
   static const char* const MODE_OPTIONS[] = {
