@@ -22,14 +22,14 @@
 //  - POWERON / reset przyciskiem EN: pompy OFF.
 //  - WDT / PANIC / BROWNOUT / SOFTWARE (np. OTA): powrot do ostatniego stanu (pamiec RTC).
 //  - 3 awaryjne restarty bez 10 min stabilnej pracy: pompy OFF.
-// Tematy MQTT, unique_id i encje HA z 5.0R bez zmian (5.5R dodaje nowe, z prefiksem kolektor_).
+// Tematy MQTT, unique_id i encje HA z 5.0R bez zmian, poza przelacznikiem "Pompa Obiegowa" (5.5R: usuniety). Nowe encje z prefiksem kolektor_.
 // Zmiana wzgledem 5.0R: kolejka polecen ma 12 miejsc (bylo 8).
 // 5.5R (ticket #13): DS18B20 przez CcDs18b20 z ControllerCore (biblioteki OneWire i DallasTemperature nie sa juz potrzebne);
 // pojedynczy blad odczytu nie kasuje temperatury (do 2 kolejnych bledow zostaje ostatnia wartosc).
 // 5.5R (ticket #57): automatyka pompy obiegowej w sterowniku: start od naslonecznienia (panel PV + INA219 na I2C),
 // po przeplukaniu kontynuacja od dT za-przed kolektorem, blokada ponownego startu 10/20/40 min (tylko RAM).
-// Tryb pracy auto / reczne ON / reczne OFF (po resecie zawsze auto). Przelacznik "Pompa Obiegowa" z HA
-// przelacza na tryb reczny (ON = reczne ON, OFF = reczne OFF). Automatyka dziala bez Wi-Fi i MQTT.
+// Tryb pracy auto / reczne ON / reczne OFF (select w HA, po resecie zawsze auto). Przelacznik "Pompa Obiegowa"
+// i temat kolektor/cmd/obiegowa usuniete; stan przekaznika jako binary_sensor. Automatyka dziala bez Wi-Fi i MQTT.
 // =====================================================
 
 constexpr const char* FW_VERSION = "5.5R";
@@ -169,7 +169,6 @@ unsigned long lastSensorInitRetry = 0;
 
 // ---------------- TEMATY V3.1 ----------------
 const char* CMD_SAND_TOPIC = "kolektor/cmd/piaskowa";
-const char* CMD_CIRC_TOPIC = "kolektor/cmd/obiegowa";
 const char* STATE_SAND_TOPIC = "kolektor/state/piaskowa";
 const char* STATE_CIRC_TOPIC = "kolektor/state/obiegowa";
 
@@ -328,15 +327,9 @@ bool parsePumpCommand(uint8_t, const uint8_t* payload, unsigned int length, bool
 }
 
 // Wykonanie polecenia z kolejki (biblioteka wywoluje maks. raz na obieg loop(), tylko przy gotowej sesji).
-// Pompa obiegowa: polecenie z HA = przejscie w tryb reczny (automatyka nie walczy z recznym poleceniem).
+// Jedyny temat ON/OFF to pompa piaskowa (indeks 0). Pompa obiegowa od 5.5R tylko przez tryb (select).
 void executePumpCommand(uint8_t pump, bool on) {
-  if (pump == 1) {
-    solar.setMode(on ? SolarMode::ManualOn : SolarMode::ManualOff, pumpCirculationState, millis());
-    Serial.printf("[AUTO] Tryb: %s (polecenie przelacznika pompy).\n", solarModeText(solar.mode()));
-    applySolarDecision();
-    return;
-  }
-  setPump(pump, on, true);
+  if (pump == 0) setPump(0, on, true);
 }
 
 // Polecenie trybu z encji HA: "auto" / "reczne ON" / "reczne OFF".
@@ -384,6 +377,7 @@ void setupDiagnostics() {
   // Encje specyficzne dla projektu.
   CcEntry e;
   e = CcEntry(); e.key = "pump_restore"; e.name = "Pompy po ostatnim resecie"; e.icon = "mdi:pump";
+  e.diagnosticCategory = false;   // 5.5R: w sensorach, nie w diagnostyce
   e.value = [](char* o, size_t s) { snprintf(o, s, "%s", pumpRestoreInfo); };
   diag.add(e);
 
@@ -431,7 +425,7 @@ bool publishSolarDiscovery() {
 
   e = CcHaEntity(); e.component = "sensor"; e.nodeId = "kolektor"; e.objectId = "pv_prad"; e.uniqueId = "kolektor_pv_prad";
   e.name = "Prad panelu PV"; e.stateTopic = STATE_PV_CURRENT_TOPIC; e.deviceClass = "current"; e.unit = "mA";
-  e.stateClass = "measurement"; e.precision = 1; e.entityCategory = "diagnostic";
+  e.stateClass = "measurement"; e.precision = 1;
   ok &= ha.publish(e, mqtt.publisher());
 
   e = CcHaEntity(); e.component = "sensor"; e.nodeId = "kolektor"; e.objectId = "zysk_dt"; e.uniqueId = "kolektor_zysk_dt";
@@ -445,6 +439,12 @@ bool publishSolarDiscovery() {
 
   e = CcHaEntity(); e.component = "sensor"; e.nodeId = "kolektor"; e.objectId = "automatyka_blokada"; e.uniqueId = "kolektor_automatyka_blokada";
   e.name = "Blokada startu pompy obiegowej"; e.stateTopic = STATE_LOCKOUT_TOPIC; e.unit = "min"; e.icon = "mdi:timer-lock-outline";
+  ok &= ha.publish(e, mqtt.publisher());
+
+  // Stan przekaznika pompy obiegowej (tylko odczyt; ten sam temat co dawny przelacznik).
+  e = CcHaEntity(); e.component = "binary_sensor"; e.nodeId = "kolektor"; e.objectId = "pompa_obiegowa_stan"; e.uniqueId = "kolektor_pompa_obiegowa_stan";
+  e.name = "Pompa Obiegowa"; e.stateTopic = STATE_CIRC_TOPIC; e.payloadOn = "ON"; e.payloadOff = "OFF";
+  e.deviceClass = "running"; e.icon = "mdi:pump";
   ok &= ha.publish(e, mqtt.publisher());
 
   // Tryb pracy (select, ControllerCore 1.5.0): opcje = teksty solarModeText(), polecenie tekstowe na CMD_MODE_TOPIC.
@@ -462,7 +462,8 @@ bool publishDiscovery() {
   ok &= publishDiscoveryEntity("sensor", "temp_przed", "Temperatura przed kolektorem", "kolektor/temp_przed", nullptr, "temperature", "°C", "measurement");
   ok &= publishDiscoveryEntity("sensor", "temp_za", "Temperatura za kolektorem", "kolektor/temp_za", nullptr, "temperature", "°C", "measurement");
   ok &= publishDiscoveryEntity("switch", "pompa_piaskowa", "Pompa Piaskowa", STATE_SAND_TOPIC, CMD_SAND_TOPIC);
-  ok &= publishDiscoveryEntity("switch", "pompa_obiegowa", "Pompa Obiegowa", STATE_CIRC_TOPIC, CMD_CIRC_TOPIC);
+  // 5.5R: przelacznik "Pompa Obiegowa" usuniety (sterowanie przez tryb); pusty retained config usuwa encje z HA.
+  ok &= mqtt.publish("homeassistant/switch/kolektor/pompa_obiegowa/config", "", true);
   ok &= publishDiscoveryEntity("binary_sensor", "deszcz_bin", "Wykrywanie deszczu", "kolektor/deszcz/stan", nullptr, "moisture");
   ok &= publishDiscoveryEntity("sensor", "deszcz_analog", "Intensywnosc deszczu", "kolektor/deszcz/analog", nullptr, nullptr, "%");
   ok &= publishDiscoveryEntity("sensor", "swiatlo_analog", "Natezenie swiatla", "kolektor/swiatlo/stan", nullptr, nullptr, "%");
@@ -857,8 +858,7 @@ void setup() {
   mqttConfig.availabilityTopic = AVAILABILITY_TOPIC;
   mqtt.begin(mqttConfig);
   mqtt.addCommandTopic(CMD_SAND_TOPIC);   // indeks 0 = pompa piaskowa
-  mqtt.addCommandTopic(CMD_CIRC_TOPIC);   // indeks 1 = pompa obiegowa
-  mqtt.addCommandTopic(CMD_MODE_TOPIC, CcCmdKind::Text);   // indeks 2 = tryb automatyki
+  mqtt.addCommandTopic(CMD_MODE_TOPIC, CcCmdKind::Text);   // indeks 1 = tryb pompy obiegowej (5.5R: bez tematu ON/OFF obiegowej)
   mqtt.onParse(parsePumpCommand);
   mqtt.onExecute(executePumpCommand);
   mqtt.onExecuteText(executeModeCommand);
