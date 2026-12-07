@@ -1,6 +1,6 @@
 # Zmiany
 
-## 1.5.0 (w testach)
+## 1.5.0
 
 Zgodna wstecz z 1.4.0 (API tylko rozszerzone). Zmiana zachowania: kolejność publikacji „Problem sterownika” (#47, niżej);
 szkice nie wymagają zmian, wystarczy je przebudować z nową biblioteką.

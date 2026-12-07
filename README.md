@@ -4,9 +4,9 @@ Sterowniki ESP32 (Wi-Fi, MQTT, Home Assistant) i wspólna biblioteka **Controlle
 
 | Folder | Zawartość | Wersja |
 |---|---|---|
-| `libraries/ControllerCore/` | wspólna biblioteka (watchdog, Wi-Fi, OTA, sesja MQTT, discovery HA, diagnostyka, DS18B20, ustawienia NVS, odczyty z innych sterowników) | 1.3.0 |
+| `libraries/ControllerCore/` | wspólna biblioteka (watchdog, Wi-Fi, OTA, sesja MQTT, discovery HA, diagnostyka, DS18B20, ustawienia NVS, odczyty z innych sterowników) | 1.5.0 |
 | `firmware/esp32_co_controller/` | sterownik pompy obiegowej CO (ESP32-C6, ekran, dioda RGB) | 1.1R |
-| `firmware/esp32_pool_controller/` | sterownik basenu i kolektora | 5.5R (w testach) |
+| `firmware/esp32_pool_controller/` | sterownik basenu i kolektora | 5.5R |
 | `firmware/esp32_irrigation_controller/` | sterownik nawadniania (10 zaworów) | 3.4R |
 | `templates/CcSecrets/` | **szablon** pliku z hasłami (puste pola) | 1.0.0 |
 | `tests/`, `tests_hw/` | testy logiki na komputerze i szkice testowe na sprzęt | |
