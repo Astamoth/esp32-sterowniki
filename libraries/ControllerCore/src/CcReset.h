@@ -13,4 +13,6 @@ namespace CcReset {
   // Aby kontynuowac licznik z innego projektu uzyj tej samej przestrzeni nazw i klucza.
   uint32_t incrementBootCount(const char* nvsNamespace = "cc", const char* key = "boots");
   uint32_t bootCount();                                  // wartosc z ostatniego incrementBootCount()
+  // 1.7.0 (#67): zeruje licznik w NVS (ta sama przestrzen i klucz co incrementBootCount). Nastepny start = 1.
+  bool resetBootCount(const char* nvsNamespace = "cc", const char* key = "boots");
 }

@@ -1,5 +1,17 @@
 # Zmiany
 
+## 1.7.0
+
+Zgodna wstecz z 1.6.0 (API tylko rozszerzone). Szkice na `CcApp` (basen 5.6R, CO 1.4R, nawadnianie 3.6R) nie wymagają zmian:
+wystarczy przebudowa z nową biblioteką.
+
+- #67: polecenie konsoli `zeruj_licznik tak` (wbudowane w `CcApp`, Serial i MQTT): zeruje licznik startów w NVS (przestrzeń i klucz z
+  `CcAppConfig::bootNamespace/bootKey`), od razu publikuje encję „Licznik startów” (0), następny start = 1. Samo `zeruj_licznik`
+  tylko podpowiada składnię. Encja ma `total_increasing`, więc HA traktuje spadek do 0 jak nowy cykl licznika.
+- `CcReset::resetBootCount(przestrzeń, klucz)`.
+- `CcConsole::setSystemCommands(fn, pomoc)`: polecenia systemowe po hooku szkicu, przed wbudowanymi (hook szkicu ma pierwszeństwo).
+- Testy: `test_v17`.
+
 ## 1.6.0
 
 Zgodna wstecz z 1.5.0 (API tylko rozszerzone): szkice 1.5 kompilują się i zachowują tak samo, `golden_trace.txt` bez zmian.

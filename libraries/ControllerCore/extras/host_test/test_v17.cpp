@@ -1,0 +1,97 @@
+// Testy ControllerCore 1.7.0: zerowanie licznika startow z konsoli (#67).
+#include <vector>
+#include <string>
+#include <cstdio>
+#include <cstring>
+#include "ControllerCore.h"
+#include "Preferences.h"
+
+static int g_fail = 0, g_pass = 0;
+#define CHECK(cond) do { if (cond) g_pass++; else { g_fail++; printf("  FAIL line %d: %s\n", __LINE__, #cond); } } while (0)
+
+static int idx(const std::vector<std::string>& v, const std::string& prefix) {
+  for (size_t i = 0; i < v.size(); i++) if (v[i].rfind(prefix, 0) == 0) return (int)i;
+  return -1;
+}
+static void deliver(const char* t, const char* p);
+
+static CcApp app;
+static void deliver(const char* t, const char* p) { app.client.cb((char*)t, (byte*)p, (unsigned)strlen(p)); }
+static void step(uint32_t t) { g_millis = t; app.loopBegin(); app.loopEnd(); }
+
+int main() {
+  printf("[test] CcReset::resetBootCount\n");
+  Preferences::reset();
+  Preferences::db["co/boots"] = 7;
+  CHECK(CcReset::incrementBootCount("co", "boots") == 8);
+  CHECK(CcReset::resetBootCount("co", "boots") && Preferences::db["co/boots"] == 0 && CcReset::bootCount() == 0);
+  CHECK(CcReset::incrementBootCount("co", "boots") == 1);
+  Preferences::failBegin = true;
+  CHECK(!CcReset::resetBootCount("co", "boots"));
+  Preferences::failBegin = false;
+  Preferences::failWrite = true;
+  CHECK(!CcReset::resetBootCount("co", "boots") && CcReset::bootCount() == 1);
+  Preferences::failWrite = false;
+
+  printf("[test] CcApp: zeruj_licznik z konsoli (MQTT i Serial)\n");
+  Preferences::reset();
+  Preferences::db["pool/boots"] = 120;
+  g_millis = 0; g_wifiStatus = WL_CONNECTED; g_brokerUp = true; app.client._c = false;
+  CcAppConfig cfg;
+  cfg.prefix = "basen"; cfg.swVersion = "5.6R"; cfg.bootNamespace = "pool"; cfg.bootKey = "boots";
+  cfg.mqtt.server = "10.0.0.1";
+  CHECK(app.beginBoot(cfg) == 121);
+  app.begin(cfg);
+  step(6000);
+  CHECK(app.ready());
+
+  // bez "tak": tylko podpowiedz, licznik bez zmian
+  g_mqttLog.clear();
+  deliver("basen/konsola", "zeruj_licznik");
+  step(6100);
+  CHECK(Preferences::db["pool/boots"] == 121);
+  CHECK(idx(g_mqttLog, "PUB\tbasen/konsola/odp\tzerowanie licznika startow: wyslij \"zeruj_licznik tak\"\t0") >= 0);
+  deliver("basen/konsola", "zeruj_licznik nie");
+  step(6200);
+  CHECK(Preferences::db["pool/boots"] == 121);
+
+  // z "tak": NVS = 0, encja publikowana od razu, odpowiedz
+  g_mqttLog.clear();
+  deliver("basen/konsola", "zeruj_licznik tak");
+  step(6300);
+  CHECK(Preferences::db["pool/boots"] == 0 && CcReset::bootCount() == 0);
+  int st = idx(g_mqttLog, "PUB\tbasen/diagnostics/boot_count\t0\t1");
+  int rp = idx(g_mqttLog, "PUB\tbasen/konsola/odp\tlicznik startow wyzerowany (nastepny start = 1)\t0");
+  CHECK(st >= 0 && rp > st);
+  // inna przestrzen nietknieta
+  CHECK(Preferences::db.count("cc/boots") == 0);
+
+  // pomoc zawiera nowe polecenie
+  g_mqttLog.clear();
+  deliver("basen/konsola", "pomoc");
+  step(6400);
+  CHECK(idx(g_mqttLog, "PUB\tbasen/konsola/odp\tpolecenia: encje | usun <typ> <klucz> | discovery | zeruj_licznik tak | pomoc\t0") >= 0);
+
+  // hook szkicu ma pierwszenstwo
+  app.console.onCommand([](const char* c, const char*, const CcConsole::ReplyFn& r) {
+    if (strcmp(c, "zeruj_licznik") != 0) return false; r("szkic"); return true; });
+  Preferences::db["pool/boots"] = 5;
+  g_mqttLog.clear();
+  deliver("basen/konsola", "zeruj_licznik tak");
+  step(6500);
+  CHECK(Preferences::db["pool/boots"] == 5 && idx(g_mqttLog, "PUB\tbasen/konsola/odp\tszkic\t0") >= 0);
+  app.console.onCommand(nullptr);
+
+  // Serial: zerowanie dziala tez bez sesji MQTT (bez publikacji encji)
+  app.client._c = false; g_brokerUp = false;
+  step(6600);
+  CHECK(!app.ready());
+  g_mqttLog.clear();
+  Serial.input = "zeruj_licznik tak\n"; Serial.inputPos = 0;
+  step(6700);
+  Serial.input = nullptr;
+  CHECK(Preferences::db["pool/boots"] == 0 && idx(g_mqttLog, "PUB\t") < 0);
+
+  printf("%d OK, %d FAIL\n", g_pass, g_fail);
+  return g_fail ? 1 : 0;
+}

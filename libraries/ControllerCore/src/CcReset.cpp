@@ -57,4 +57,16 @@ uint32_t incrementBootCount(const char* nvsNamespace, const char* key) {
 
 uint32_t bootCount() { return s_bootCount; }
 
+bool resetBootCount(const char* nvsNamespace, const char* key) {
+  Preferences prefs;
+  if (!prefs.begin(nvsNamespace, false)) {
+    CC_LOG("[RESET] NVS open failed, boot counter not reset.\n");
+    return false;
+  }
+  bool ok = prefs.putUInt(key, 0) > 0;
+  prefs.end();
+  if (ok) s_bootCount = 0;
+  return ok;
+}
+
 } // namespace CcReset

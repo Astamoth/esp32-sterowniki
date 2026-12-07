@@ -107,6 +107,9 @@ class CcApp {
 
   BoolFn _discovery;
   VoidFn _ready, _diagLog;
+  bool systemCommand(const char* cmd, const char* args, const CcConsole::ReplyFn& reply);
+  const char* _bootNs = "cc";
+  const char* _bootKey = "boots";
   bool _console = true;
   bool _consoleAdded = false;
   uint32_t _diagIntervalMs = 0;

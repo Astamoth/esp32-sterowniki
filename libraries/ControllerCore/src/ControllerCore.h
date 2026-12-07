@@ -1,5 +1,5 @@
 #pragma once
-// ControllerCore - wspolne moduly dla kontrolerow ESP32 (v1.6.0)
+// ControllerCore - wspolne moduly dla kontrolerow ESP32 (v1.7.0)
 #include "CcConfig.h"
 #include "CcWatchdog.h"
 #include "CcWifi.h"

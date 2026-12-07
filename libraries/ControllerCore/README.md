@@ -1,4 +1,4 @@
-# ControllerCore 1.6.0
+# ControllerCore 1.7.0
 
 Wspólne moduły niezawodności dla kontrolerów ESP32 (Arduino-ESP32 3.x), wydzielone z firmware
 „ESP32 Pool Controller” i „ESP32 10CH Valve Controller”.
@@ -202,6 +202,7 @@ void loop() {
 - `usun <typ> <klucz>`: usuwa encję z HA (pusty retained config i stan), np. `usun sensor stary_czujnik`.
   Encja, którą sterownik nadal publikuje, wróci przy kolejnym discovery.
 - `discovery`: ponowna publikacja discovery (np. po usunięciu starego urządzenia w HA),
+- `zeruj_licznik tak` (1.7.0): zeruje licznik startów (np. po fazie testów); następny start = 1,
 - `pomoc`; własne polecenia: `app.console.onCommand([](const char* cmd, const char* args, const CcConsole::ReplyFn& reply) { ... })`.
 
 ## Nowości w 1.4.0

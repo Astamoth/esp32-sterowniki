@@ -2,6 +2,8 @@
 #include "CcApp.h"
 
 uint32_t CcApp::beginBoot(const CcAppConfig& cfg) {
+  _bootNs = cfg.bootNamespace;
+  _bootKey = cfg.bootKey;
   uint32_t boots = CcReset::incrementBootCount(cfg.bootNamespace, cfg.bootKey);
   CC_LOG("[START] Powod resetu: %s | licznik startow: %lu\n", CcReset::reasonText(), (unsigned long)boots);
   ccWatchdog.begin(cfg.watchdogMs);
@@ -42,6 +44,8 @@ bool CcApp::begin(const CcAppConfig& cfg) {
   console.begin(ha, diag, mqtt.publisher());
   console.setReplyTopic(_consoleReply);
   console.setDiscovery([this]() { return mqtt.ready() && discoveryHook(); });
+  console.setSystemCommands([this](const char* c, const char* a, const CcConsole::ReplyFn& r) { return systemCommand(c, a, r); },
+                            " | zeruj_licznik tak");
 
   _diagIntervalMs = cfg.diagnosticsIntervalMs;
   _lastDiag = millis();
@@ -102,6 +106,22 @@ void CcApp::loopEnd() {
   selfDiag.endLoop(ota.spentMs());   // aktualizacja OTA nie jest "wolna petla"
   ccServiceProblemFlag(diag, selfDiag, mqtt.publisher(), mqtt.ready());
   ccWatchdog.feed();
+}
+
+// 1.7.0 (#67): zerowanie licznika startow (po fazie testow). "tak" chroni przed przypadkowym wyslaniem.
+bool CcApp::systemCommand(const char* cmd, const char* args, const CcConsole::ReplyFn& reply) {
+  if (strcmp(cmd, "zeruj_licznik") != 0) return false;
+  if (strcmp(args, "tak") != 0) {
+    reply("zerowanie licznika startow: wyslij \"zeruj_licznik tak\"");
+    return true;
+  }
+  if (!CcReset::resetBootCount(_bootNs, _bootKey)) {
+    reply("BLAD: nie udalo sie wyzerowac licznika startow (NVS)");
+    return true;
+  }
+  if (mqtt.ready()) diag.publishEntry("boot_count", mqtt.publisher());
+  reply("licznik startow wyzerowany (nastepny start = 1)");
+  return true;
 }
 
 void CcApp::publishDiagnosticsNow() {
