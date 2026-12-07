@@ -1,16 +1,20 @@
-#include <ControllerCore.h>   // biblioteka ControllerCore 1.1.0 (watchdog, Wi-Fi, OTA, sesja MQTT, diagnostyka)
+#include <ControllerCore.h>   // biblioteka ControllerCore >= 1.6.0 (3.6R: CcApp, wspolny schemat tematow)
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <ctype.h>
 #include <esp_timer.h>
 
 // =====================================================
-// ESP32 IRRIGATION CONTROLLER 3.4R
-// Sesja MQTT (polaczenie, synchronizacja, kolejka polecen) i discovery zaworow pochodza z biblioteki
-// ControllerCore 1.1.0 (zainstaluj ControllerCore-1.1.0.zip), razem z watchdogiem, Wi-Fi, OTA,
-// reset/licznikiem startow, diagnostyka i self-diagnostyka.
+// ESP32 IRRIGATION CONTROLLER 3.6R
+// Wymaga ControllerCore 1.6.0: fasada CcApp (licznik startow, watchdog, Wi-Fi, OTA, self-diagnostyka, diagnostyka HA,
+// discovery, sesja MQTT, konsola) i wspolny schemat tematow (#27, #63).
 // Sterowanie zaworami BEZ zmian wzgledem 2.2R: blokada, break-before-make, limit 30 min,
-// awaryjne zamkniecie po 5 min bez lacznosci. Tematy MQTT, unique_id i nazwy encji HA bez zmian.
+// awaryjne zamkniecie po 5 min bez lacznosci.
+// 3.6R (#63): NOWY SCHEMAT tematow i encji (prefiks "nawadnianie" zamiast "esp32_irrigation_controller_v2"):
+// stan zaworu nawadnianie/zawor_01 (open/closed), polecenie nawadnianie/zawor_01/set (OPEN/CLOSE), dostepnosc
+// nawadnianie/status, unique_id esp32_nawadnianie_zawor_01. Nowe urzadzenie w HA ("Sterownik nawadniania"); stare usun
+// recznie. Stan zaworow publikowany przez CcMqttSession (wczesniej wprost przez klienta MQTT).
+// Konsola: Serial albo nawadnianie/konsola (encje, usun <typ> <klucz>, discovery).
 // ESP32-WROOM-32U | Arduino-ESP32 3.x
 // 10 zaworow 24 V AC, przekazniki aktywne LOW
 //
@@ -24,7 +28,7 @@
 // Po resecie wszystkie zawory sa zamkniete (stan bezpieczny), bez przywracania stanu.
 // =====================================================
 
-constexpr const char* FW_VERSION = "3.5R";
+constexpr const char* FW_VERSION = "3.6R";
 
 // ===================================================================
 // WIFI / MQTT / OTA - dane z biblioteki CcSecrets (wspolne dla wszystkich kontrolerow)
@@ -43,11 +47,13 @@ const char* OTA_PASSWORD  = CC_OTA_PASSWORD;
 // ===================================================================
 // IDENTYFIKATORY URZADZENIA (inne w kazdym kontrolerze)
 // ===================================================================
+// Prefiks tematow i identyfikatorow (#63): stan nawadnianie/<klucz>, dostepnosc nawadnianie/status,
+// unique_id esp32_nawadnianie_<klucz>.
+const char* DEVICE_PREFIX = "nawadnianie";
+const char* DEVICE_NAME = "Sterownik nawadniania";
+const char* DEVICE_MODEL = "ESP32-WROOM-32U · 10 sekcji";
 const char* OTA_HOSTNAME = "nawadnianie-esp32";   // nazwa w Arduino IDE (Narzedzia > Port > sieciowe)
-const char* MQTT_CLIENT_ID = "ESP32_IRRIGATION_CONTROLLER_V2";
-const char* BASE_TOPIC = "esp32_irrigation_controller_v2/valve/";
-const char* AVAILABILITY_TOPIC = "esp32_irrigation_controller_v2/status";
-const char* DEVICE_IDENTIFIER = "esp32_irrigation_controller_v2";
+const char* MQTT_CLIENT_ID = "ESP32_IRRIGATION_CONTROLLER_V2";   // bez zmian (moze byc uzyty w ACL brokera)
 
 // ---------------- ZAWORY ----------------
 constexpr uint8_t RELAY_COUNT = 10;
@@ -67,19 +73,15 @@ unsigned long disconnectStartTime = 0;
 constexpr uint32_t WDT_TIMEOUT_MS = 15000; // jak w sterowniku basenu; ustawiany przez reconfigure
 
 // ---------------- DIAGNOSTYKA ----------------
-unsigned long lastDiagnosticTime = 0;
-constexpr unsigned long DIAGNOSTIC_INTERVAL_MS = 5UL * 60UL * 1000UL;
+// Diagnostyka do HA i log co 5 min: CcApp (CcAppConfig::diagnosticsIntervalMs).
 
 // ---------------- OBIEKTY ----------------
-WiFiClient espClient;
-PubSubClient client(espClient);
-CcMqttSession mqtt(client);   // sesja MQTT + kolejka polecen (ControllerCore 1.1.0)
-CcHaDiscovery ha;             // builder discovery encji projektu
-
-CcWifi wifi;
-CcOta ota;
-CcSelfDiag selfDiag;
-CcDiagnostics diag;
+CcApp app;                      // 3.6R (#27): Wi-Fi, OTA, self-diagnostyka, diagnostyka, discovery, sesja MQTT, konsola
+CcMqttSession& mqtt = app.mqtt;
+CcWifi& wifi = app.wifi;
+CcSelfDiag& selfDiag = app.selfDiag;
+CcDiagnostics& diag = app.diag;
+int valveCmd[RELAY_COUNT];      // indeks tematu polecenia kazdego zaworu (z app.addCommand)
 
 // ---------------- SELF-DIAGNOSTYKA: PROGI (dobrane z wykresow HA, 23-26.11.2026) ----------------
 // Dane z pracy 3.2R: wolny heap ok. 210 kB, minimum od startu 194 kB, najwiekszy blok ok. 110 kB (bez wycieku, stale),
@@ -91,23 +93,20 @@ constexpr int16_t  SELFDIAG_WEAK_RSSI_DBM  = -80;      // WEAK_WIFI: RSSI ponize
 constexpr uint32_t SELFDIAG_HEAP_LOW_B      = 120000; // wolny heap ponizej = LOW_HEAP
 
 // =====================================================
-// TEMATY MQTT
+// KLUCZE ENCJI (3.6R, #63): zawor_01 .. zawor_10
 // =====================================================
-void makeTopic(char* buffer, size_t bufferSize, uint8_t index, const char* suffix) {
-  if (buffer == nullptr || bufferSize == 0 || index >= RELAY_COUNT) return;
-  snprintf(buffer, bufferSize, "%s%02u/%s", BASE_TOPIC, (unsigned)(index + 1), suffix);
+void valveKey(char* buffer, size_t bufferSize, uint8_t index) {
+  snprintf(buffer, bufferSize, "zawor_%02u", (unsigned)(index + 1));
 }
 
 // =====================================================
-// PUBLIKACJA STANU
+// PUBLIKACJA STANU (przez CcMqttSession: nawadnianie/zawor_NN, retained, log bledu w bibliotece)
 // =====================================================
 bool publishValveState(uint8_t index) {
-  if (index >= RELAY_COUNT || !client.connected()) return false;
-  char topic[112];
-  makeTopic(topic, sizeof(topic), index, "state");
-  bool result = client.publish(topic, relayState[index] ? "open" : "closed", true);
-  if (!result) Serial.printf("[MQTT] Blad publikacji stanu zaworu %u\n", (unsigned)(index + 1));
-  return result;
+  if (index >= RELAY_COUNT || !mqtt.connected()) return false;
+  char key[16];
+  valveKey(key, sizeof(key), index);
+  return app.publishText(key, relayState[index] ? "open" : "closed");
 }
 
 // =====================================================
@@ -141,7 +140,7 @@ void emergencyShutdown() {
     closeValve(i, false);
     ccWatchdog.feed();
   }
-  if (client.connected()) {
+  if (mqtt.connected()) {
     for (uint8_t i = 0; i < RELAY_COUNT; i++) {
       publishValveState(i);
       ccWatchdog.feed();
@@ -201,71 +200,29 @@ bool parseValveCommand(uint8_t, const uint8_t* payload, unsigned int length, boo
 }
 
 // Wykonanie polecenia z kolejki (biblioteka wywoluje maks. raz na obieg loop(), tylko przy gotowej sesji).
-void executeValveCommand(uint8_t index, bool open) {
-  if (open) openValve(index);
-  else closeValve(index);
+void executeValveCommand(uint8_t topicIndex, bool open) {
+  for (uint8_t i = 0; i < RELAY_COUNT; i++) {
+    if (valveCmd[i] != (int)topicIndex) continue;
+    if (open) openValve(i);
+    else closeValve(i);
+    return;
+  }
 }
 
 // =====================================================
-// HOME ASSISTANT DIAGNOSTICS (ControllerCore: CcDiagnostics)
-// Dotychczasowe 6 encji ma niezmienione tematy, unique_id, nazwy, ikony i klasy jak w 2.2R.
-// =====================================================
-void setupDiagnostics() {
-  CcDeviceInfo info;
-  info.topicPrefix = "esp32_irrigation_controller_v2";   // .../diagnostics/<klucz>
-  info.objectPrefix = "irrigation_controller_v2";        // homeassistant/sensor/irrigation_controller_v2_<klucz>/config
-  info.uniquePrefix = "esp32_irrigation_v2";             // unique_id: esp32_irrigation_v2_<klucz>
-  info.availabilityTopic = AVAILABILITY_TOPIC;
-  info.deviceIdentifier = DEVICE_IDENTIFIER;
-  info.deviceName = "Sterownik Nawadniania ESP32";
-  info.manufacturer = "DIY Project";
-  info.model = "ESP32-WROOM-32U Irrigation 10CH";
-  info.swVersion = FW_VERSION;
-  diag.begin(info);
-  ha.begin(info);
-
-  // Z biblioteki: uptime, free_heap, min_free_heap, max_alloc_heap, wifi_reconnects, wifi_rssi,
-  // wifi_disconnect_reason, reset_reason, boot_count, loop_max_ms, problem_reason, problem.
-  // (Brak "Pompy po ostatnim resecie" - w tym sterowniku nie ma pomp; zawory zawsze startuja zamkniete.)
-  ccAddSystemEntries(diag);
-  ccAddWifiEntries(diag, wifi);
-  ccAddResetEntries(diag, nullptr);
-  ccAddSelfDiagEntries(diag, selfDiag);
-
-  ccAddMqttEntries(diag, mqtt);   // mqtt_reconnects, dropped_commands
-
-  diag.setYield([]() { ccWatchdog.feed(); });                // karmienie watchdoga miedzy publikacjami
-  diag.setAfterStates([]() { selfDiag.resetLoopWindow(); }); // okno "najdluzszej petli" od ostatniej publikacji
-}
-
-// =====================================================
-// HOME ASSISTANT DISCOVERY
+// HOME ASSISTANT DISCOVERY (3.6R, #63: homeassistant/valve/nawadnianie/zawor_NN/config)
+// Encje diagnostyczne biblioteki (uptime, heap, Wi-Fi, reset, self-diag, MQTT) publikuje CcApp po zaworach.
 // =====================================================
 bool publishDiscovery() {
   Serial.println("[HA] Publikowanie konfiguracji Discovery...");
   for (uint8_t i = 0; i < RELAY_COUNT; i++) {
     ccWatchdog.feed();
-    char commandTopic[112];
-    char stateTopic[112];
-    char uniqueId[64];
-    char defaultEntityId[64];
-    char objectId[64];
+    char key[16];
     char valveName[32];
-    makeTopic(commandTopic, sizeof(commandTopic), i, "set");
-    makeTopic(stateTopic, sizeof(stateTopic), i, "state");
-    snprintf(uniqueId, sizeof(uniqueId), "esp32_irrigation_v2_valve_%02u", (unsigned)(i + 1));
-    snprintf(defaultEntityId, sizeof(defaultEntityId), "valve.irrigation_valve_%02u", (unsigned)(i + 1));
-    snprintf(objectId, sizeof(objectId), "irrigation_controller_v2_valve_%02u", (unsigned)(i + 1));
-    snprintf(valveName, sizeof(valveName), "Zawor %u", (unsigned)(i + 1));
+    valveKey(key, sizeof(key), i);
+    snprintf(valveName, sizeof(valveName), "Zawór %u", (unsigned)(i + 1));
 
-    CcHaEntity valve;
-    valve.component = "valve";
-    valve.objectId = objectId;
-    valve.name = valveName;
-    valve.uniqueId = uniqueId;
-    valve.defaultEntityId = defaultEntityId;
-    valve.commandTopic = commandTopic;
-    valve.stateTopic = stateTopic;
+    CcHaEntity valve = CcHaDiscovery::entity("valve", key, valveName, true);
     // MQTT Valve: polecenia OPEN/CLOSE, raportowane stany open/closed.
     valve.payloadOpen = "OPEN";
     valve.payloadClose = "CLOSE";
@@ -274,16 +231,12 @@ bool publishDiscovery() {
     valve.optimistic = 0;
     valve.reportsPosition = 0;
     valve.deviceClass = "water";
-    if (!ha.publish(valve, mqtt.publisher())) {
+    if (!app.publishEntity(valve)) {
       Serial.printf("[HA] Blad publikacji Discovery zaworu %u\n", (unsigned)(i + 1));
       return false;
     }
   }
-  if (!diag.publishDiscovery(mqtt.publisher())) { // encje diagnostyczne
-    Serial.println("[HA] Blad publikacji Discovery diagnostyki.");
-    return false;
-  }
-  Serial.println("[HA] Discovery zaworow i encji diagnostycznych opublikowane.");
+  Serial.println("[HA] Discovery zaworow opublikowane.");
   return true;
 }
 
@@ -302,11 +255,6 @@ bool syncValveStates() {
   return true;
 }
 
-// Po udanej synchronizacji: diagnostyka HA (best-effort).
-void onSessionReady() {
-  diag.publishStates(mqtt.publisher());
-  lastDiagnosticTime = millis();
-}
 
 // =====================================================
 // MONITOROWANIE CZASU PRACY ZAWOROW
@@ -327,7 +275,7 @@ void checkValveTimers(unsigned long now) {
 // =====================================================
 void checkCommunication(unsigned long now) {
   bool wifiConnected = wifi.connected();
-  bool mqttConnected = client.connected();
+  bool mqttConnected = mqtt.connected();
   // Sesja jest uznawana za gotowa dopiero po synchronizacji 10 stanow zaworow.
   bool communicationOK = wifiConnected && mqttConnected && mqtt.ready();
 
@@ -355,12 +303,9 @@ void checkCommunication(unsigned long now) {
 }
 
 // =====================================================
-// DIAGNOSTYKA
+// DIAGNOSTYKA - log szeregowy co 5 min (CcApp wywoluje przed publikacja diagnostyki do HA; jej brak nie blokuje zaworow)
 // =====================================================
-void diagnostics(unsigned long now) {
-  if (now - lastDiagnosticTime < DIAGNOSTIC_INTERVAL_MS) return;
-  lastDiagnosticTime = now;
-
+void logDiagnostics() {
   Serial.println();
   Serial.printf("----- DIAGNOSTYKA ESP32 %s -----\n", FW_VERSION);
   Serial.printf("Uptime: %llu s\n", (unsigned long long)(esp_timer_get_time() / 1000000ULL));
@@ -368,7 +313,7 @@ void diagnostics(unsigned long now) {
   Serial.printf("Minimalny wolny heap: %u B\n", (unsigned)ESP.getMinFreeHeap());
   Serial.printf("Najwiekszy wolny blok: %u B\n", (unsigned)ESP.getMaxAllocHeap());
   Serial.printf("Wi-Fi: %s | reconnecty: %lu\n", wifi.connected() ? "OK" : "BRAK", (unsigned long)wifi.reconnectCount());
-  Serial.printf("MQTT: %s | reconnecty: %lu\n", client.connected() ? "OK" : "BRAK", (unsigned long)mqtt.reconnectCount());
+  Serial.printf("MQTT: %s | reconnecty: %lu\n", mqtt.connected() ? "OK" : "BRAK", (unsigned long)mqtt.reconnectCount());
   Serial.printf("Kolejka MQTT: %u/%u | odrzucone polecenia: %lu\n", mqtt.queueCount(), CcMqttSession::queueSize(), (unsigned long)mqtt.droppedCount());
   for (uint8_t i = 0; i < RELAY_COUNT; i++) {
     Serial.printf("Zawor %u: %s\n", (unsigned)(i + 1), relayState[i] ? "ON" : "OFF");
@@ -384,13 +329,6 @@ void diagnostics(unsigned long now) {
                   selfDiag.active() ? "PROBLEM" : "OK", reason, (unsigned long)selfDiag.loopWindowMax());
   }
   Serial.println("---------------------------------");
-
-  // Diagnostyka HA jest best-effort: jej brak nie blokuje zaworow.
-  if (client.connected() && mqtt.ready()) {
-    if (!diag.publishStates(mqtt.publisher())) {
-      Serial.println("[MQTT] Niepelna publikacja diagnostyki; kolejna proba za 5 minut.");
-    }
-  }
 }
 
 // =====================================================
@@ -413,55 +351,48 @@ void setup() {
   Serial.printf(" ESP32 IRRIGATION CONTROLLER %s\n", FW_VERSION);
   Serial.println("================================");
   Serial.println("[START] Wszystkie wyjscia ustawione na OFF.");
-  CcReset::incrementBootCount();
-  Serial.printf("[START] Powod resetu: %s | licznik startow: %lu\n", CcReset::reasonText(), (unsigned long)CcReset::bootCount());
+  // Konfiguracja ControllerCore (CcApp, #27). Licznik startow w domyslnej przestrzeni NVS ("cc"/"boots", jak od 3.x).
+  CcAppConfig cfg;
+  cfg.prefix = DEVICE_PREFIX;
+  cfg.deviceName = DEVICE_NAME;
+  cfg.model = DEVICE_MODEL;
+  cfg.swVersion = FW_VERSION;
+  cfg.watchdogMs = WDT_TIMEOUT_MS;
+  cfg.wifi.ssid = WIFI_SSID;
+  cfg.wifi.password = WIFI_PASSWORD;
+  cfg.wifi.reconnectIntervalMs = 30000;  // proba co 30 s (jak w sterowniku basenu)
+  cfg.wifi.fullRestartEvery = 5;         // co 5. proba pelny restart radia
+  cfg.wifi.disableModemSleep = true;     // stabilniejszy MQTT
+  cfg.ota.hostname = OTA_HOSTNAME;
+  cfg.ota.password = OTA_PASSWORD;
+  cfg.ota.placeholderPassword = "ZMIEN_HASLO_OTA";
+  cfg.selfDiag.heapLowBytes = SELFDIAG_HEAP_LOW_B;
+  cfg.selfDiag.weakRssiDbm = SELFDIAG_WEAK_RSSI_DBM;
+  cfg.mqtt.server = MQTT_SERVER;
+  cfg.mqtt.port = MQTT_PORT;
+  cfg.mqtt.clientId = MQTT_CLIENT_ID;
+  cfg.mqtt.user = MQTT_USER;
+  cfg.mqtt.password = MQTT_PASSWORD;
 
-  ccWatchdog.begin(WDT_TIMEOUT_MS);
+  app.beginBoot(cfg);   // licznik startow (log z powodem resetu) i watchdog
 
-  CcWifiConfig wifiConfig;
-  wifiConfig.ssid = WIFI_SSID;
-  wifiConfig.password = WIFI_PASSWORD;
-  wifiConfig.reconnectIntervalMs = 30000;  // proba co 30 s (jak w sterowniku basenu)
-  wifiConfig.fullRestartEvery = 5;         // co 5. proba pelny restart radia
-  wifiConfig.disableModemSleep = true;     // stabilniejszy MQTT
-  wifi.begin(wifiConfig);
-
-  CcOtaConfig otaConfig;
-  otaConfig.hostname = OTA_HOSTNAME;
-  otaConfig.password = OTA_PASSWORD;
-  otaConfig.placeholderPassword = "ZMIEN_HASLO_OTA";
-  ota.onStart([]() {
+  app.ota.onStart([]() {
     // Aktualizacja konczy sie restartem (zawory i tak zamkna sie w setup()); zamykamy je od razu.
     mqtt.clearQueue();
     for (uint8_t i = 0; i < RELAY_COUNT; i++) closeValve(i);
   });
-  ota.begin(otaConfig);
-
-  CcSelfDiagConfig selfDiagConfig;
-  selfDiagConfig.heapLowBytes = SELFDIAG_HEAP_LOW_B;
-  selfDiagConfig.weakRssiDbm = SELFDIAG_WEAK_RSSI_DBM;
-  selfDiag.begin(selfDiagConfig);
-
-  setupDiagnostics();
-
-  CcMqttConfig mqttConfig;
-  mqttConfig.server = MQTT_SERVER;
-  mqttConfig.port = MQTT_PORT;
-  mqttConfig.clientId = MQTT_CLIENT_ID;
-  mqttConfig.user = MQTT_USER;
-  mqttConfig.password = MQTT_PASSWORD;
-  mqttConfig.availabilityTopic = AVAILABILITY_TOPIC;
-  mqtt.begin(mqttConfig);
+  // Moduly ControllerCore: Wi-Fi, OTA, self-diagnostyka, diagnostyka, discovery, sesja MQTT, konsola.
+  app.begin(cfg);
   for (uint8_t i = 0; i < RELAY_COUNT; i++) {
-    char topic[112];
-    makeTopic(topic, sizeof(topic), i, "set");
-    mqtt.addCommandTopic(topic);
+    char key[16];
+    valveKey(key, sizeof(key), i);
+    valveCmd[i] = app.addCommand(key);   // nawadnianie/zawor_NN/set (OPEN/CLOSE)
   }
   mqtt.onParse(parseValveCommand);
   mqtt.onExecute(executeValveCommand);
   mqtt.onSync(syncValveStates);
-  mqtt.onDiscovery(publishDiscovery);
-  mqtt.onSessionReady(onSessionReady);
+  app.onDiscovery(publishDiscovery);
+  app.onDiagnosticsLog(logDiagnostics);
 
   Serial.println("[START] Inicjalizacja zakonczona.");
   Serial.println("[START] Sterownik gotowy do pracy.");
@@ -471,21 +402,16 @@ void setup() {
 // LOOP
 // =====================================================
 void loop() {
-  selfDiag.beginLoop();
-  unsigned long now = millis();
+  // Self-diagnostyka, Wi-Fi, OTA, sesja MQTT (polaczenie, synchronizacja, discovery, kolejka polecen: maks. 1 na obieg)
+  // i konsola.
+  app.loopBegin();
 
-  checkValveTimers(now);
-  wifi.loop(now);
-  ota.loop();
-
-  // Polaczenie, synchronizacja, discovery i kolejka polecen (maks. 1 polecenie na obieg, FIFO) w CcMqttSession.
-  mqtt.loop(now, wifi.connected());
-
+  // Czas biezacy (millis), nie z poczatku obiegu: polecenie OPEN wykonane w loopBegin() ustawia czas otwarcia pozniej
+  // niz poczatek obiegu i roznica "now - czas otwarcia" bylaby ujemna (przepelnienie = natychmiastowe zamkniecie).
+  checkValveTimers(millis());
   checkCommunication(millis());
-  diagnostics(millis());
-  selfDiag.reportRssi(millis(), wifi.rssi(), wifi.connected());
-  selfDiag.endLoop(ota.spentMs());   // aktualizacja OTA nie jest "wolna petla"
-  ccServiceProblemFlag(diag, selfDiag, mqtt.publisher(), mqtt.ready());
-  ccWatchdog.feed();
+
+  // Diagnostyka co 5 min, RSSI, koniec pomiaru petli (bez OTA), "Problem sterownika", watchdog.
+  app.loopEnd();
   delay(10);
 }
