@@ -34,29 +34,10 @@ actions:
           - condition: trigger
             id: problem_on
         sequence:
-          # Po powrocie z "niedostępny" HA na chwilę pokazuje stary stan "on" (retained)
-          # sprzed resetu. Czekamy 30 s i wysyłamy push tylko, gdy problem nadal trwa.
-          - if:
-              - condition: template
-                value_template: >-
-                  {{ trigger.from_state is not none and
-                  trigger.from_state.state == 'unavailable' }}
-            then:
-              - delay: '00:00:30'
-              - if:
-                  - condition: template
-                    value_template: "{{ not is_state(trigger.entity_id, 'on') }}"
-                then:
-                  - stop: Problem ustąpił po restarcie (stary stan retained)
-          # Encja opisu aktualizuje się chwilę po fladze problemu: czekamy na nią (maks. 10 s).
-          - wait_template: >-
-              {{ (reason_entity | trim) != '' and states(reason_entity | trim)
-              not in ['OK', 'unknown', 'unavailable', ''] }}
-            timeout: '00:00:10'
-            continue_on_timeout: true
+          # Od ControllerCore 1.5 (#47) sterownik publikuje opis problemu PRZED flagą, a oba stany przed "online":
+          # po resecie nie ma starego "on" z retained, a opis jest aktualny w chwili zmiany flagi.
           - variables:
-              reason_raw: >-
-                {{ states(reason_entity | trim) if (reason_entity | trim) else '' }}
+              reason_raw: "{{ states(reason_entity | trim) if (reason_entity | trim) else '' }}"
               reason_text: >-
                 {% set m = {'LOW_HEAP': 'niski wolny heap', 'FRAGMENTED':
                 'fragmentacja pamięci', 'HEAP_LEAK': 'podejrzenie wycieku
