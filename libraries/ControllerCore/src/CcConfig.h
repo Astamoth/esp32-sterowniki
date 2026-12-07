@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <functional>
 
-#define CC_VERSION "1.4.0"
+#define CC_VERSION "1.5.0"
 
 // Logowanie biblioteki. Aby wyciszyc lub przekierowac: zdefiniuj CC_LOG przed #include <ControllerCore.h>,
 // np. #define CC_LOG(...)  (puste = brak logow).

@@ -19,6 +19,9 @@ g++ $FLAGS test_v13.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_v13
 echo "== test_v14 (nowosci 1.4.0: backoff polaczenia, WEAK_WIFI, domyslne progi) =="
 g++ $FLAGS test_v14.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_v14
 /tmp/cc_test_v14
+echo "== test_v15 (nowosci 1.5.0: encje select, Problem sterownika przed online) =="
+g++ $FLAGS test_v15.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_v15
+/tmp/cc_test_v15
 echo "== test_golden (regresja: slad sesji i self-diag kontra golden_trace.txt) =="
 g++ $FLAGS test_golden.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_golden
 /tmp/cc_test_golden > /tmp/cc_golden_now.txt
@@ -34,6 +37,14 @@ for line in open('/tmp/cc_ha12.jsonl', encoding='utf-8'):
     if '/switch/' in topic:
         assert d['state_on'] == 'ON' and 'optimistic' not in d
 print("JSON discovery 1.2.0 OK")
+PY
+python3 - <<'PY'
+import json
+rows = [l.rstrip('\n').split('\t', 1) for l in open('/tmp/cc_ha15.jsonl', encoding='utf-8')]
+d = json.loads(rows[0][1])
+assert d['options'] == ['auto', 'reczne ON', 'reczne OFF'] and d['command_topic'] == 'kolektor/cmd/tryb'
+assert 'options' not in json.loads(rows[1][1])
+print("JSON discovery select 1.5.0 OK")
 PY
 python3 - <<'PY'
 import json

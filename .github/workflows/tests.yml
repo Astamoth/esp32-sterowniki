@@ -19,5 +19,9 @@ jobs:
           /tmp/co_trend_test
           g++ -std=c++17 -Wall -Wextra -I firmware/esp32_co_controller tests/co_pump_logic/test_CoPresence.cpp -o /tmp/co_presence_test
           /tmp/co_presence_test
+      - name: Test automatyki pompy kolektora (pool)
+        run: |
+          g++ -std=c++17 -Wall -Wextra -I firmware/esp32_pool_controller tests/pool_solar_logic/test_PoolSolarLogic.cpp -o /tmp/pool_solar_test
+          /tmp/pool_solar_test
       - name: Budowanie paczek ZIP
         run: tools/build_zips.sh

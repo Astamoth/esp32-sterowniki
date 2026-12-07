@@ -1,6 +1,6 @@
 {
   "name": "ControllerCore",
-  "version": "1.3.0",
+  "version": "1.5.0",
   "description": "Wspolne moduly niezawodnosci dla kontrolerow ESP32: watchdog, Wi-Fi, OTA, RTC, sesja MQTT, diagnostyka HA, self-diagnostyka.",
   "keywords": "esp32, watchdog, wifi, ota, rtc, mqtt, diagnostics, home-assistant",
   "frameworks": "arduino",

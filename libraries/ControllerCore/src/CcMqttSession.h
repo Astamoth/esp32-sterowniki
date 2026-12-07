@@ -75,7 +75,12 @@ class CcMqttSession {
   void onExecuteText(ExecuteTextFn fn) { _executeText = fn; }         // polecenia Text
   void onSync(BoolFn fn) { _sync = fn; }           // opublikuj aktualne stany; false = synchronizacja nieudana (ponowienie)
   void onDiscovery(BoolFn fn) { _discovery = fn; } // opublikuj discovery; false = ponowienie co discoveryRetryMs
-  void onSessionReady(VoidFn fn) { _ready = fn; }  // po udanej synchronizacji i probie discovery (np. publikacja diagnostyki)
+  void onSessionReady(VoidFn fn) { _ready = fn; }
+  // 1.5.0 (#47): publikacja wywolywana w synchronizacji po onSync projektu, a przed "online" (false = synchronizacja
+  // nieudana, ponowienie jak dla stanow projektu). Statyczny, bo sesja ma jedna instancje; rejestruje go
+  // ccAddSelfDiagEntries() (stan "Problem sterownika" przed online).
+  using BeforeOnlineFn = std::function<bool(const CcPublishFn& publish)>;
+  static void setBeforeOnline(BeforeOnlineFn fn) { s_beforeOnline = fn; }  // po udanej synchronizacji i probie discovery (np. publikacja diagnostyki)
 
   void loop(uint32_t now, bool wifiUp);            // wywoluj w kazdym obiegu loop(); przekaz czas z poczatku obiegu
 
@@ -113,6 +118,7 @@ class CcMqttSession {
   void maintain(uint32_t now);
 
   static CcMqttSession* s_instance;
+  static BeforeOnlineFn s_beforeOnline;
 
   PubSubClient& _client;
   CcMqttConfig _cfg;
