@@ -47,7 +47,16 @@ Paczki ZIP do instalacji ręcznej: `tools/build_zips.sh` (wynik w `dist/`, poza 
 - **Przepływ zmiany (przy naszej skali bez gałęzi na ticket):** ticket z ustaleniami → commity bezpośrednio na **gałęzi wydania** (`wydanie/co-1.3`, `wydanie/core-1.5`, …), każdy z numerem ticketu w opisie (np. `CO 1.3R: trend zasilania (#52)`) → test na sprzęcie → jeden PR gałęzi wydania do `main` z `Closes #…` dla wszystkich ticketów paczki.
 - **Gałąź wydania** to paczka do testów: powstaje z `main`, ma podniesiony numer wersji (`FW_VERSION` / `CC_VERSION`) i zbiera zmiany z kamienia milowego o tej nazwie. Wgrywasz ją na sprzęt, przełączając gałąź w GitHub Desktop. `main` zostaje wersją sprawdzoną na sprzęcie. Testy CI uruchamiają się przy każdym pushu na `wydanie/*`.
 - Scalenie gałęzi wydania do `main` zamyka tickety, a tag powstaje automatycznie z wersji w kodzie (`.github/workflows/tagi.yml`).
-- Zmiany samej dokumentacji (README, indeks backlogu) nie wymagają ticketu ani gałęzi wydania.
+- Zmiany samej dokumentacji (README, indeks backlogu, `docs/`, w tym automatyzacje HA w YAML) nie wymagają ticketu ani gałęzi wydania; jeśli trwa wydanie, mogą iść na jego gałąź.
+- **Każdy szkic przechodzi `bash tests/sketch_host/run.sh` przed pushem** (kompilacja i przebieg z atrapami: tematy, encje, polecenia, konsola). To jedyne sprawdzenie pełnego szkicu bez ESP32; nie zastępuje kompilacji w Arduino IDE.
+- **Zmiana tematów MQTT lub `unique_id`** = w tej samej paczce wpis w instrukcji migracji (`docs/migracja_*.md`: mapowanie i sprzątanie HA) i aktualizacja automatyzacji HA. Stare urządzenie usuwamy w HA **przed** wgraniem (czyste ID encji bez `_2`).
+- **Czynności serwisowe przez konsolę**, nie przez kod jednorazowy przy starcie (np. usuwanie encji, zerowanie liczników). Polecenia nieodwracalne wymagają słowa `tak`.
+
+## Zasady techniczne (szkice na ControllerCore)
+
+- **Wspólny schemat tematów:** encje tylko z klucza (`CcHaDiscovery::entity/measurement`, `app.publishEntity`, `app.publish*`): stan `<prefiks>/<klucz>`, polecenie `<prefiks>/<klucz>/set`, diagnostyka `<prefiks>/diagnostics/<klucz>`, `unique_id` `esp32_<prefiks>_<klucz>`. Klucze ASCII po polsku, nazwy encji z polskimi znakami, bez `default_entity_id`. Brak wartości = `None`.
+- **Szkielet sterownika na `CcApp`:** stan bezpieczny wyjść → Serial → `app.beginBoot(cfg)` → rzeczy szkicu przed siecią → `app.begin(cfg)` → `app.addCommand(...)` i hooki → w `loop()`: `app.loopBegin()` … logika … `app.loopEnd()`. Każdy sterownik ma własny prefiks. Indeksy poleceń tylko z `addCommand()`, nigdy wpisane liczby.
+- **Czas w pętli:** `now` z `loopBegin()` jest sprzed wykonania poleceń MQTT. Do porównań z chwilą ustawioną przez polecenie (otwarcie zaworu, start pompy) używaj `millis()`; inaczej różnica bez znaku przekręca się (błąd limitu 30 min w nawadnianiu 3.6R, złapany przez `tests/sketch_host`).
 
 ## Testy
 
