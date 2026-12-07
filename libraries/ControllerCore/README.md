@@ -1,4 +1,4 @@
-# ControllerCore 1.3.0
+# ControllerCore 1.6.0
 
 Wspólne moduły niezawodności dla kontrolerów ESP32 (Arduino-ESP32 3.x), wydzielone z firmware
 „ESP32 Pool Controller” i „ESP32 10CH Valve Controller”.
@@ -21,6 +21,9 @@ Jedyna zależność: **PubSubClient** (JSON generowany wewnętrznie, bez Arduino
 | **`CcOneWire`**, **`CcDs18b20`** | `begin`, `scan`, `addSensor`, `loop`, `valid`, `value`, `failed` | Własny 1-Wire (działa na ESP32-C6) i nieblokujący odczyt DS18B20 po adresach (1.2.0) |
 | `CcDiagnostics` | `begin`, `add`, `publishDiscovery`, `publishStates`, `publishEntry` | Rejestr encji diagnostycznych HA, niezależny od klienta MQTT |
 | `CcStdEntries.h` | `ccAdd<Nazwa>Entry`, `ccAdd...Entries`, `ccServiceProblemFlag` | Gotowe encje (pojedynczo lub zestawami) i publikacja flagi problemu |
+| **`CcDevice`** | `begin(prefiks, nazwa, opis, wersja)`, `stateTopic`, `commandTopic` | Wspólny schemat tematów i identyfikatorów (1.6.0) |
+| **`CcConsole`** | `pollSerial`, `submit`, `loop`, `onCommand` | Konsola poleceń z Serial i MQTT: `encje`, `usun` (1.6.0) |
+| **`CcApp`** | `beginBoot`, `begin`, `addCommand`, `loopBegin`, `loopEnd`, `publish...` | Fasada: jedna kolejność startu i pętli we wszystkich sterownikach (1.6.0) |
 
 ## Sesja MQTT (`CcMqttSession`)
 
@@ -138,6 +141,67 @@ Zmiany zachowania opisano w `CHANGELOG.md` (polecenie przed gotową sesją jest 
 
 Wymaga `g++` i `python3`. Testy nie zastępują próby na prawdziwym ESP32.
 
+
+## Nowości w 1.6.0: wspólny schemat, konsola, fasada `CcApp`
+
+**Schemat (#63).** Szkic podaje prefiks urządzenia i klucze encji, a biblioteka wylicza resztę:
+
+| Co | Temat / identyfikator |
+|---|---|
+| stan | `<prefiks>/<klucz>` |
+| polecenie | `<prefiks>/<klucz>/set` |
+| diagnostyka | `<prefiks>/diagnostics/<klucz>` |
+| dostępność | `<prefiks>/status` |
+| unique_id | `esp32_<prefiks>_<klucz>` |
+| discovery | `homeassistant/<typ>/<prefiks>/<klucz>/config` |
+| urządzenie w HA | `esp32_<prefiks>` |
+
+Prefiks i klucze: małe litery ASCII, cyfry, `_`. Nazwy encji mogą mieć polskie znaki (HA przyjmuje UTF-8).
+
+**Szkielet szkicu z `CcApp` (#27):**
+```cpp
+CcApp app;                              // globalnie, jedna instancja
+CcMqttSession& mqtt = app.mqtt;          // opcjonalnie: dotychczasowe nazwy
+int cmdPump = -1;
+
+bool publishDiscovery() {               // encje szkicu; diagnostykę biblioteki CcApp dokłada sam
+  CcHaEntity e = CcHaDiscovery::entity("switch", "pompa", "Pompa", true);
+  e.payloadOn = "ON"; e.payloadOff = "OFF";
+  bool ok = app.publishEntity(e);
+  ok &= app.publishEntity(CcHaDiscovery::measurement("temp", "Temperatura", "temperature", "°C", 1));
+  return ok;
+}
+
+void setup() {
+  // stan bezpieczny wyjść PIERWSZY, potem Serial
+  CcAppConfig cfg;
+  cfg.prefix = "basen"; cfg.deviceName = "Sterownik basenu"; cfg.model = "ESP32-WROOM-32U · ..."; cfg.swVersion = FW_VERSION;
+  cfg.bootNamespace = "pool";             // kontynuacja licznika startów
+  cfg.wifi.ssid = WIFI_SSID; cfg.wifi.password = WIFI_PASSWORD;
+  cfg.ota.hostname = OTA_HOSTNAME; cfg.ota.password = OTA_PASSWORD;
+  cfg.mqtt.server = MQTT_SERVER; cfg.mqtt.clientId = MQTT_CLIENT_ID; cfg.mqtt.user = MQTT_USER; cfg.mqtt.password = MQTT_PASSWORD;
+  app.beginBoot(cfg);                     // licznik startów, watchdog
+  // ... rzeczy szkicu przed siecią (np. przywrócenie pomp z RTC)
+  app.begin(cfg);                         // Wi-Fi, OTA, self-diag, diagnostyka, discovery, MQTT, konsola
+  cmdPump = app.addCommand("pompa");      // basen/pompa/set
+  mqtt.onParse(...); mqtt.onExecute(...); mqtt.onSync(...);
+  app.onDiscovery(publishDiscovery);
+}
+
+void loop() {
+  uint32_t now = app.loopBegin();
+  // ... sterowanie (zawsze, także bez Wi-Fi/MQTT); publikacja: app.publishFloat("temp", t, valid, 1)
+  app.loopEnd();
+  delay(5);
+}
+```
+
+**Konsola (#63).** Serial Monitor (koniec linii „Nowa linia”) albo MQTT: polecenie na `<prefiks>/konsola`
+(np. HA → Ustawienia → Urządzenia → MQTT → Konfiguruj → Opublikuj pakiet, albo MQTT Explorer), odpowiedź na `<prefiks>/konsola/odp`.
+- `encje`: lista encji sterownika (typ, klucz, temat stanu, unique_id),
+- `usun <typ> <klucz>`: usuwa encję z HA (pusty retained config i stan), np. `usun sensor stary_czujnik`.
+  Encja, którą sterownik nadal publikuje, wróci przy kolejnym discovery.
+- `pomoc`; własne polecenia: `app.console.onCommand([](const char* cmd, const char* args, const CcConsole::ReplyFn& reply) { ... })`.
 
 ## Nowości w 1.4.0
 

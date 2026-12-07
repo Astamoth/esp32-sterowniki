@@ -1,5 +1,42 @@
 # Zmiany
 
+## 1.6.0
+
+Zgodna wstecz z 1.5.0 (API tylko rozszerzone): szkice 1.5 kompilują się i zachowują tak samo, `golden_trace.txt` bez zmian.
+Jedyna zmiana sygnatury: `CcHaDiscovery::publish()` nie jest już `const` (zapisuje rejestr encji).
+
+**Wspólny schemat tematów i encji (#63)**
+- `CcDevice`: z prefiksu (`basen`, `co`, `nawadnianie`) wylicza stan `<prefiks>/<klucz>`, polecenie `<prefiks>/<klucz>/set`,
+  diagnostykę `<prefiks>/diagnostics/<klucz>`, dostępność `<prefiks>/status`, `unique_id` = `esp32_<prefiks>_<klucz>`,
+  identyfikator urządzenia `esp32_<prefiks>` i discovery `homeassistant/<typ>/<prefiks>/<klucz>/config`. Prefiks i klucze: `[a-z0-9_]`.
+- `CcDeviceInfo::nodeId`: gdy ustawione (robi to `CcDevice`), discovery encji diagnostycznych idzie na `homeassistant/<typ>/<prefiks>/<klucz>/config`.
+  Bez pola jak w 1.5 (`<objectPrefix>_<klucz>`).
+- `CcHaEntity::key` (+ `command`): builder uzupełnia puste `object_id`, `node_id`, `unique_id`, `state_topic`, `command_topic` z klucza.
+  Skróty `CcHaDiscovery::entity(typ, klucz, nazwa, polecenie)` i `measurement(klucz, nazwa, klasa, jednostka, precyzja)`.
+  Pola podane wprost mają pierwszeństwo. Builder zwraca `false` także przy zbyt długim temacie discovery.
+- Rejestr encji w `CcHaDiscovery` (`recordCount()`, `record(i)`, limit `CC_HA_MAX_ENTITIES` = 24): każda udana publikacja discovery, bez powtórzeń.
+  `CcDiagnostics`: `entry(i)`, `find(klucz)`, `info()`.
+- `CcMqttSession`: `publishNone`, `publishFloat(temat, wartość, ważna, miejsca)`, `publishInt`, `publishOnOff`. Brak wartości = `None`, retained,
+  log błędu w jednym miejscu.
+
+**Konsola (#63)**
+- `CcConsole`: polecenia z Serial (linia do `\n`, `\r` pomijane, jedna linia na obieg `loop()`) i z MQTT (`<prefiks>/konsola`, nowy rodzaj
+  tematu `CcCmdKind::Line`, bufor `CC_MQTT_LINE_MAX` = 64, czyszczony z retained jak inne polecenia, odrzucany przed gotową sesją).
+  Wykonanie w `loop()`, nie w callbacku klienta MQTT. Odpowiedź w logu, a dla poleceń z MQTT także linia po linii na `<prefiks>/konsola/odp` (bez retained).
+- Polecenia: `pomoc`, `encje` (typ, klucz, temat stanu, `unique_id`; encje szkicu i diagnostyki), `usun <typ> <klucz>` (też `usuń`):
+  pusty retained config i stan. Własne polecenia szkicu: `console.onCommand(fn)`.
+
+**Fasada `CcApp` (#27)**
+- `beginBoot(cfg)`: licznik startów (przestrzeń i klucz NVS z konfiguracji) z logiem powodu resetu, watchdog.
+- `begin(cfg)`: `CcDevice`, Wi-Fi, OTA, self-diagnostyka, diagnostyka (standardowe encje, karmienie watchdoga, okno pętli), discovery, sesja MQTT
+  (dostępność `<prefiks>/status`), konsola.
+- `addCommand(klucz, rodzaj)`: temat `<prefiks>/<klucz>/set`; temat konsoli dopisywany w pierwszym `loopBegin()`, więc indeksy poleceń szkicu zaczynają się od 0.
+- `loopBegin()` / `loopEnd()`: ta sama kolejność co w szkicach 1.5 (self-diag, Wi-Fi, OTA, MQTT, konsola | logika szkicu | diagnostyka co 5 min,
+  RSSI, koniec pomiaru pętli bez OTA, „Problem sterownika”, watchdog).
+- Hooki: `onDiscovery` (diagnostyka biblioteki publikowana po encjach szkicu), `onSessionReady` (po publikacji diagnostyki), `onDiagnosticsLog`.
+- Publikacja po kluczu: `publishText/Float/Int/OnOff/None(klucz, ...)`, `publishEntity(e)`.
+- Testy: `test_v16` (schemat, rejestr, helpery, konsola Serial i MQTT, kolejność startu i sesji w `CcApp`).
+
 ## 1.5.0
 
 Zgodna wstecz z 1.4.0 (API tylko rozszerzone). Zmiana zachowania: kolejność publikacji „Problem sterownika” (#47, niżej);

@@ -1,5 +1,5 @@
 #pragma once
-// ControllerCore - wspolne moduly dla kontrolerow ESP32 (v1.2.0)
+// ControllerCore - wspolne moduly dla kontrolerow ESP32 (v1.6.0)
 #include "CcConfig.h"
 #include "CcWatchdog.h"
 #include "CcWifi.h"
@@ -9,6 +9,7 @@
 #include "CcSelfDiag.h"
 #include "CcDiagnostics.h"
 #include "CcHaDiscovery.h"
+#include "CcConsole.h"
 #if __has_include(<PubSubClient.h>)
 #include "CcMqttSession.h"
 #include "CcRemoteValue.h"
@@ -17,3 +18,6 @@
 #include "CcSettings.h"
 #include "CcOneWire.h"
 #include "CcDs18b20.h"
+#if __has_include(<PubSubClient.h>)
+#include "CcApp.h"   // 1.6.0 (#27)
+#endif

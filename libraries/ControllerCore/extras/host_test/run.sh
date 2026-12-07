@@ -22,6 +22,9 @@ g++ $FLAGS test_v14.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_v14
 echo "== test_v15 (nowosci 1.5.0: encje select, Problem sterownika przed online) =="
 g++ $FLAGS test_v15.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_v15
 /tmp/cc_test_v15
+echo "== test_v16 (nowosci 1.6.0: wspolny schemat, helpery publikacji, konsola, CcApp) =="
+g++ $FLAGS test_v16.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_v16
+/tmp/cc_test_v16
 echo "== test_golden (regresja: slad sesji i self-diag kontra golden_trace.txt) =="
 g++ $FLAGS test_golden.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_golden
 /tmp/cc_test_golden > /tmp/cc_golden_now.txt
@@ -45,6 +48,17 @@ d = json.loads(rows[0][1])
 assert d['options'] == ['auto', 'reczne ON', 'reczne OFF'] and d['command_topic'] == 'kolektor/cmd/tryb'
 assert 'options' not in json.loads(rows[1][1])
 print("JSON discovery select 1.5.0 OK")
+PY
+python3 - <<'PY'
+import json
+rows = dict(l.rstrip('\n').split('\t', 1) for l in open('/tmp/cc_ha16.jsonl', encoding='utf-8'))
+s = json.loads(rows['homeassistant/switch/basen/pompa_piaskowa/config'])
+assert s['unique_id'] == 'esp32_basen_pompa_piaskowa' and s['state_topic'] == 'basen/pompa_piaskowa'
+assert s['command_topic'] == 'basen/pompa_piaskowa/set' and s['availability_topic'] == 'basen/status'
+assert s['device']['identifiers'] == ['esp32_basen'] and s['device']['name'] == 'Sterownik basenu'
+m = json.loads(rows['homeassistant/sensor/basen/cisnienie/config'])
+assert m['name'] == 'Ciśnienie atmosferyczne' and m['state_class'] == 'measurement'
+print("JSON discovery schemat 1.6.0 OK")
 PY
 python3 - <<'PY'
 import json
