@@ -250,6 +250,14 @@ static void testApp() {
   deliver("basen/konsola", "encje\n");
   CHECK(app.mqtt.droppedCount() == dropped + 2);
 
+  // ponowna publikacja discovery z konsoli
+  g_mqttLog.clear(); g_order.clear();
+  deliver("basen/konsola", "discovery");
+  g_millis = 6750; app.loopBegin(); app.loopEnd();
+  CHECK(g_order.size() == 1 && g_order[0] == "discovery");
+  CHECK(idx(g_mqttLog, "PUB\thomeassistant/sensor/basen/uptime/config\t") >= 0);
+  CHECK(idx(g_mqttLog, "PUB\tbasen/konsola/odp\tdiscovery opublikowane\t0") >= 0);
+
   // polecenie szkicu przez hook
   app.console.onCommand([](const char* cmd, const char* args, const CcConsole::ReplyFn& reply) {
     if (strcmp(cmd, "wersja") != 0) return false;

@@ -100,11 +100,13 @@ void CcConsole::execute(const char* line, bool fromMqtt) {
   if (_hook && _hook(cmd, args, r)) { _replyMqtt = false; return; }
 
   if (strcmp(cmd, "pomoc") == 0 || strcmp(cmd, "help") == 0) {
-    reply("polecenia: encje | usun <typ> <klucz> | pomoc");
+    reply(_discovery ? "polecenia: encje | usun <typ> <klucz> | discovery | pomoc" : "polecenia: encje | usun <typ> <klucz> | pomoc");
   } else if (strcmp(cmd, "encje") == 0) {
     listEntities();
   } else if (strcmp(cmd, "usun") == 0 || strcmp(cmd, "usu\xC5\x84") == 0) {
     removeEntity(args);
+  } else if (strcmp(cmd, "discovery") == 0 && _discovery) {
+    reply(_discovery() ? "discovery opublikowane" : "discovery niepelne (brak polaczenia albo blad publikacji)");
   } else {
     char t[CC_CONSOLE_LINE_MAX + 40];
     snprintf(t, sizeof(t), "nieznane polecenie: %s (pomoc = lista)", cmd);

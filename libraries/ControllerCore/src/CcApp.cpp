@@ -18,11 +18,12 @@ bool CcApp::begin(const CcAppConfig& cfg) {
   diag.begin(device.info());
   ha.begin(device.info());
   if (cfg.standardEntries) {
-    ccAddSystemEntries(diag);
-    ccAddWifiEntries(diag, wifi);
-    ccAddResetEntries(diag, nullptr);
-    ccAddSelfDiagEntries(diag, selfDiag);
-    ccAddMqttEntries(diag, mqtt);
+    const CcStdNames& n = cfg.stdNames;
+    ccAddSystemEntries(diag, n);
+    ccAddWifiEntries(diag, wifi, n);
+    ccAddResetEntries(diag, nullptr, n);
+    ccAddSelfDiagEntries(diag, selfDiag, n);
+    ccAddMqttEntries(diag, mqtt, n);
   }
   CcSelfDiag* sd = &selfDiag;
   diag.setYield([]() { ccWatchdog.feed(); });                    // karmienie watchdoga miedzy publikacjami
@@ -40,6 +41,7 @@ bool CcApp::begin(const CcAppConfig& cfg) {
   snprintf(_consoleReply, sizeof(_consoleReply), "%s/konsola/odp", device.prefix());
   console.begin(ha, diag, mqtt.publisher());
   console.setReplyTopic(_consoleReply);
+  console.setDiscovery([this]() { return mqtt.ready() && discoveryHook(); });
 
   _diagIntervalMs = cfg.diagnosticsIntervalMs;
   _lastDiag = millis();

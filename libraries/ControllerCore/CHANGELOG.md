@@ -25,6 +25,7 @@ Jedyna zmiana sygnatury: `CcHaDiscovery::publish()` nie jest już `const` (zapis
   Wykonanie w `loop()`, nie w callbacku klienta MQTT. Odpowiedź w logu, a dla poleceń z MQTT także linia po linii na `<prefiks>/konsola/odp` (bez retained).
 - Polecenia: `pomoc`, `encje` (typ, klucz, temat stanu, `unique_id`; encje szkicu i diagnostyki), `usun <typ> <klucz>` (też `usuń`):
   pusty retained config i stan. Własne polecenia szkicu: `console.onCommand(fn)`.
+- `discovery`: ponowna publikacja discovery wszystkich encji (np. po usunięciu starego urządzenia w HA); `console.setDiscovery(fn)`, w `CcApp` ustawione.
 
 **Fasada `CcApp` (#27)**
 - `beginBoot(cfg)`: licznik startów (przestrzeń i klucz NVS z konfiguracji) z logiem powodu resetu, watchdog.
@@ -35,6 +36,9 @@ Jedyna zmiana sygnatury: `CcHaDiscovery::publish()` nie jest już `const` (zapis
   RSSI, koniec pomiaru pętli bez OTA, „Problem sterownika”, watchdog).
 - Hooki: `onDiscovery` (diagnostyka biblioteki publikowana po encjach szkicu), `onSessionReady` (po publikacji diagnostyki), `onDiagnosticsLog`.
 - Publikacja po kluczu: `publishText/Float/Int/OnOff/None(klucz, ...)`, `publishEntity(e)`.
+- Nazwy standardowych encji diagnostycznych z polskimi znakami (`ccStdNamesPl()`, `CcAppConfig::stdNames`); `CcStdNames()` bez zmian.
+- Testy: `tests/sketch_host` (nowe): kompilacja i przebieg trzech szkiców na komputerze z atrapami, sprawdzenie tematów,
+  `unique_id`, discovery, stanów, poleceń i konsoli wg schematu (także w CI). Nie zastępuje kompilacji pod ESP32.
 - Testy: `test_v16` (schemat, rejestr, helpery, konsola Serial i MQTT, kolejność startu i sesji w `CcApp`).
 
 ## 1.5.0

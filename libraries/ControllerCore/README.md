@@ -201,6 +201,7 @@ void loop() {
 - `encje`: lista encji sterownika (typ, klucz, temat stanu, unique_id),
 - `usun <typ> <klucz>`: usuwa encję z HA (pusty retained config i stan), np. `usun sensor stary_czujnik`.
   Encja, którą sterownik nadal publikuje, wróci przy kolejnym discovery.
+- `discovery`: ponowna publikacja discovery (np. po usunięciu starego urządzenia w HA),
 - `pomoc`; własne polecenia: `app.console.onCommand([](const char* cmd, const char* args, const CcConsole::ReplyFn& reply) { ... })`.
 
 ## Nowości w 1.4.0

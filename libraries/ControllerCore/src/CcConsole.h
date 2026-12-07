@@ -20,6 +20,8 @@
 //   usun <typ> <klucz>    pusty retained config na <discoveryPrefix>/<typ>/<prefiks>/<klucz>/config (HA usuwa encje)
 //                         i pusty retained stan (<prefiks>/<klucz>, dla encji diagnostycznej <prefiks>/diagnostics/<klucz>).
 //                         Dla encji, ktore sterownik nadal publikuje, discovery po kolejnym polaczeniu utworzy je ponownie.
+//   discovery             ponowna publikacja discovery wszystkich encji (np. po usunieciu starego urzadzenia w HA);
+//                         dostepne, gdy ustawiono setDiscovery() (CcApp robi to sam)
 // Wlasne polecenia szkicu: onCommand() (wywolywany przed poleceniami wbudowanymi; true = obsluzone).
 class CcConsole {
  public:
@@ -29,6 +31,7 @@ class CcConsole {
   void begin(CcHaDiscovery& ha, CcDiagnostics& diag, const CcPublishFn& publish);
   void setReplyTopic(const char* topic);           // kopiowany; pusty/nullptr = bez odpowiedzi MQTT
   void onCommand(CommandFn fn) { _hook = fn; }
+  void setDiscovery(std::function<bool()> fn) { _discovery = fn; }   // polecenie "discovery"
 
   bool submit(const char* line, bool fromMqtt);    // false = poprzednie polecenie jeszcze czeka albo linia za dluga
   void pollSerial();                               // czyta dostepne znaki z Serial bez blokowania
@@ -45,6 +48,7 @@ class CcConsole {
   CcDiagnostics* _diag = nullptr;
   CcPublishFn _publish;
   CommandFn _hook;
+  std::function<bool()> _discovery;
   char _replyTopic[64] = "";
   char _pending[CC_CONSOLE_LINE_MAX] = "";
   bool _pendingSet = false;

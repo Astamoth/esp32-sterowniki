@@ -40,6 +40,7 @@ struct CcAppConfig {
 
   uint32_t diagnosticsIntervalMs = 5UL * 60UL * 1000UL;   // cykliczna publikacja diagnostyki (0 = wylaczona)
   bool standardEntries = true;   // encje diagnostyczne biblioteki: system, Wi-Fi, reset, self-diag, MQTT
+  CcStdNames stdNames = ccStdNamesPl();   // ich nazwy w HA (domyslnie z polskimi znakami)
   bool console = true;           // konsola: Serial + <prefiks>/konsola (odpowiedz <prefiks>/konsola/odp)
 
   // Konfiguracje modulow bez zmian. mqtt.availabilityTopic jest nadpisywany: <prefiks>/status.
