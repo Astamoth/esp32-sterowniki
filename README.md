@@ -4,13 +4,13 @@ Sterowniki ESP32 (Wi-Fi, MQTT, Home Assistant) i wspólna biblioteka **Controlle
 
 | Folder | Zawartość | Wersja |
 |---|---|---|
-| `libraries/ControllerCore/` | wspólna biblioteka (watchdog, Wi-Fi, OTA, sesja MQTT, discovery HA, diagnostyka, DS18B20, ustawienia NVS, odczyty z innych sterowników) | 1.5.0 |
-| `firmware/esp32_co_controller/` | sterownik pompy obiegowej CO (ESP32-C6, ekran, dioda RGB) | 1.1R |
-| `firmware/esp32_pool_controller/` | sterownik basenu i kolektora | 5.5R |
-| `firmware/esp32_irrigation_controller/` | sterownik nawadniania (10 zaworów) | 3.4R |
+| `libraries/ControllerCore/` | wspólna biblioteka (watchdog, Wi-Fi, OTA, sesja MQTT, discovery HA, diagnostyka, DS18B20, ustawienia NVS, odczyty z innych sterowników, fasada CcApp, konsola poleceń, wspólny schemat tematów) | 1.6.0 |
+| `firmware/esp32_co_controller/` | sterownik pompy obiegowej CO (ESP32-C6, ekran, dioda RGB) | 1.4R |
+| `firmware/esp32_pool_controller/` | sterownik basenu i kolektora | 5.6R |
+| `firmware/esp32_irrigation_controller/` | sterownik nawadniania (10 zaworów) | 3.6R |
 | `templates/CcSecrets/` | **szablon** pliku z hasłami (puste pola) | 1.0.0 |
 | `tests/`, `tests_hw/` | testy logiki na komputerze i szkice testowe na sprzęt | |
-| `docs/` | BACKLOG, specyfikacja CO, schematy, automatyzacja HA | |
+| `docs/` | BACKLOG, specyfikacja CO, schematy, automatyzacja HA, migracja na schemat Core 1.6 | |
 | `tools/` | skrypt budujący paczki ZIP | |
 
 Numer wersji sterownika jest w pliku `.ino` (`FW_VERSION`), a nie w nazwie pliku: jeden aktualny szkic na sterownik,

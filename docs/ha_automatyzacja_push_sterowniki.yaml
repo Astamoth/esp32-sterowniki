@@ -5,23 +5,23 @@ description: >-
 triggers:
   - id: problem_on
     entity_id:
-      - binary_sensor.sterownik_basenu_i_kolektora_problem_sterownika
-      - binary_sensor.sterownik_nawadniania_esp32_problem_sterownika
+      - binary_sensor.sterownik_basenu_problem_sterownika
+      - binary_sensor.sterownik_nawadniania_problem_sterownika
       - binary_sensor.sterownik_pompy_co_problem_sterownika
     to: 'on'
     trigger: state
   - id: offline
     entity_id:
-      - binary_sensor.sterownik_basenu_i_kolektora_problem_sterownika
-      - binary_sensor.sterownik_nawadniania_esp32_problem_sterownika
+      - binary_sensor.sterownik_basenu_problem_sterownika
+      - binary_sensor.sterownik_nawadniania_problem_sterownika
       - binary_sensor.sterownik_pompy_co_problem_sterownika
     to: unavailable
     for: '00:10:00'
     trigger: state
   - id: recovered
     entity_id:
-      - binary_sensor.sterownik_basenu_i_kolektora_problem_sterownika
-      - binary_sensor.sterownik_nawadniania_esp32_problem_sterownika
+      - binary_sensor.sterownik_basenu_problem_sterownika
+      - binary_sensor.sterownik_nawadniania_problem_sterownika
       - binary_sensor.sterownik_pompy_co_problem_sterownika
     from: unavailable
     to:

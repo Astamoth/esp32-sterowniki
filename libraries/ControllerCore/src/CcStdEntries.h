@@ -34,6 +34,27 @@ struct CcStdNames {
   const char* droppedCommands = "Odrzucone polecenia";     // 1.1.0
 };
 
+// 1.6.0 (#63): nazwy z polskimi znakami (HA przyjmuje UTF-8); domyslne w CcApp. CcStdNames() bez zmian (ASCII, jak w 1.5).
+inline CcStdNames ccStdNamesPl() {
+  CcStdNames n;
+  n.uptime = "Czas pracy sterownika";
+  n.freeHeap = "Wolny heap";
+  n.minFreeHeap = "Minimalny wolny heap";
+  n.maxAllocHeap = "Największy wolny blok pamięci";
+  n.wifiReconnects = "Ponowne połączenia Wi-Fi";
+  n.wifiRssi = "Siła sygnału Wi-Fi";
+  n.wifiDisconnectReason = "Powód ostatniego rozłączenia Wi-Fi";
+  n.resetReason = "Powód ostatniego resetu";
+  n.bootCount = "Licznik startów";
+  n.restoreDecision = "Decyzja po ostatnim resecie";
+  n.loopMax = "Najdłuższa pętla loop";
+  n.problemReason = "Opis problemu sterownika";
+  n.problem = "Problem sterownika";
+  n.mqttReconnects = "Ponowne połączenia MQTT";
+  n.droppedCommands = "Odrzucone polecenia";
+  return n;
+}
+
 // ---------------- pojedyncze encje (1.1.0) ----------------
 inline bool ccAddUptimeEntry(CcDiagnostics& d, const CcStdNames& n = CcStdNames()) {
   CcEntry e; e.key = "uptime"; e.name = n.uptime; e.unit = "s"; e.deviceClass = "duration"; e.icon = "mdi:timer-outline";

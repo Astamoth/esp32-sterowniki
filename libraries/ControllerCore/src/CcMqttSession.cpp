@@ -65,6 +65,20 @@ bool CcMqttSession::publish(const char* topic, const char* payload, bool retain)
   return ok;
 }
 
+bool CcMqttSession::publishFloat(const char* topic, float value, bool valid, uint8_t decimals) {
+  if (!valid || !isfinite(value)) return publishNone(topic);
+  char payload[24];
+  snprintf(payload, sizeof(payload), "%.*f", (int)decimals, (double)value);
+  return publish(topic, payload, true);
+}
+
+bool CcMqttSession::publishInt(const char* topic, long value, bool valid) {
+  if (!valid) return publishNone(topic);
+  char payload[24];
+  snprintf(payload, sizeof(payload), "%ld", value);
+  return publish(topic, payload, true);
+}
+
 CcPublishFn CcMqttSession::publisher() {
   return [this](const char* topic, const char* payload, bool retain) {
     if (!_client.connected()) return false;
@@ -132,6 +146,20 @@ void CcMqttSession::onMessage(char* topic, uint8_t* payload, unsigned int length
   int index = -1;
   for (uint8_t i = 0; i < _topicCount; i++) {
     if (strcmp(topic, _topics[i]) == 0) { index = i; break; }
+  }
+  if (index >= 0 && _kinds[index] == (uint8_t)CcCmdKind::Line) {   // 1.6.0: konsola, bez kolejki
+    bool ok = _line && length > 0 && length < CC_MQTT_LINE_MAX;
+    for (unsigned int i = 0; ok && i < length; i++) if (payload[i] < 0x20) ok = false;
+    if (!ok) {
+      _dropped++;
+      CC_LOG("[MQTT] Invalid console line; dropped.\n");
+      return;
+    }
+    char line[CC_MQTT_LINE_MAX];
+    memcpy(line, payload, length);
+    line[length] = 0;
+    _line((uint8_t)index, line);
+    return;
   }
   if (index >= 0 && _kinds[index] != (uint8_t)CcCmdKind::Bool) {
     Command c;

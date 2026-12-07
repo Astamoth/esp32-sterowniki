@@ -1,13 +1,16 @@
 // =====================================================
 // ESP32-C6 CO CONTROLLER 1.1R  (sterownik pompy obiegowej CO, kuchnia kaflowa z plaszczem wodnym)
 // =====================================================
-// Plytka: nanoESP32-C6 v1.0. Biblioteki: ControllerCore 1.3.0, PubSubClient, LovyanGFX 1.3.0.
+// Plytka: nanoESP32-C6 v1.0. Biblioteki: ControllerCore 1.6.0, PubSubClient, LovyanGFX 1.3.0.
 // Arduino IDE (Narzedzia): Plytka "ESP32C6 Dev Module", USB CDC On Boot: Enabled,
 //   Partition Scheme: wybierz schemat z OTA i ok. 1,9 MB na aplikacje (np. "Minimal SPIFFS (1.9MB APP with OTA...)"),
 //   bo firmware z LovyanGFX i Wi-Fi jest wiekszy od domyslnej partycji.
 // Wymaga biblioteki CcSecrets (wspolny plik z haslami: Dokumenty/Arduino/libraries/CcSecrets/src/CcSecrets.h).
 //
-// EKRAN (1.1R): odczyty z basenu przez MQTT (tylko odczyt tematow kolektor/aht/temp, aht/humidity, bmp/pressure i status):
+// 1.4R (#27, #63): ControllerCore 1.6.0 (CcApp, wspolny schemat). Tematy: stan co/<klucz>, polecenie co/<klucz>/set,
+//   diagnostyka co/diagnostics/<klucz>; unique_id esp32_co_<klucz>. Zmienione: co/pompa_reczne (bylo co/state/reczne,
+//   co/cmd/reczne), co/nastawa (co/state/nastawa, co/cmd/nastawa), co/pompa_powod (co/pompa/powod). Konsola: Serial albo co/konsola.
+// EKRAN (1.1R): odczyty z basenu przez MQTT (od 1.4R tylko odczyt tematow basen/temp_powietrza, basen/wilgotnosc, basen/cisnienie i basen/status):
 //   wiersz 1 = temperatura i wilgotnosc z basenu, wiersz 2 = cisnienie, wiersz 3 = "piec CO {zasilanie} C ({nastawa} C)".
 //   Dioda RGB na plytce: czerwona = Problem sterownika, niebieska = brak Wi-Fi/MQTT, zielona = OK (priorytet: czerwona > niebieska).
 //   Brak danych ("--") gdy basen jest offline, odczyt jest nieznany albo starszy niz 2 min. Nie wplywa na sterowanie pompa.
@@ -40,7 +43,7 @@
 #include "CoPresence.h"
 #include "CoDisplay.h"
 
-constexpr const char* FW_VERSION = "1.3R";
+constexpr const char* FW_VERSION = "1.4R";
 
 // WEAK_WIFI (ControllerCore 1.4): RSSI ponizej tej wartosci przez 5 min = "Problem sterownika" (0 = wylaczone).
 constexpr int16_t SELFDIAG_WEAK_RSSI_DBM = -80;
@@ -62,10 +65,12 @@ const char* OTA_PASSWORD  = CC_OTA_PASSWORD;
 // ===================================================================
 // IDENTYFIKATORY URZADZENIA
 // ===================================================================
+// Prefiks tematow i identyfikatorow (#63): stan co/<klucz>, dostepnosc co/status, unique_id esp32_co_<klucz>.
+const char* DEVICE_PREFIX = "co";
+const char* DEVICE_NAME = "Sterownik pompy CO";
+const char* DEVICE_MODEL = "nanoESP32-C6 · pompa obiegowa CO, ekran";
 const char* OTA_HOSTNAME = "co-pompa";
 const char* MQTT_CLIENT_ID = "ESP32_CO";
-const char* AVAILABILITY_TOPIC = "co/status";
-const char* DEVICE_IDENTIFIER = "esp32_co_01";
 
 // ---------------- GPIO (nanoESP32-C6) ----------------
 constexpr uint8_t RELAY_PIN   = 0;    // HIGH = pompa ON (styk NO: reset/brak zasilania = OFF)
@@ -77,36 +82,38 @@ constexpr uint32_t BACKLIGHT_OFF_DELAY_MS = 10000UL;   // brak obecnosci przez t
 constexpr uint8_t TFT_T_CS = 10;      // dotyk nieaktywny: HIGH
 constexpr uint8_t TFT_T_IRQ = 11;
 
-// ---------------- TEMATY MQTT ----------------
-const char* CMD_MANUAL_TOPIC     = "co/cmd/reczne";
-const char* STATE_MANUAL_TOPIC   = "co/state/reczne";
-const char* CMD_SETPOINT_TOPIC   = "co/cmd/nastawa";
-const char* STATE_SETPOINT_TOPIC = "co/state/nastawa";
-const char* STATE_SUPPLY_TOPIC   = "co/temp_zasilanie";
-const char* STATE_RETURN_TOPIC   = "co/temp_powrot";
-const char* STATE_DELTA_TOPIC    = "co/delta_t";
-const char* STATE_TREND_TOPIC    = "co/trend_zasilania";   // C/min; "None" = brak trendu (ticket #52)
-const char* STATE_PUMP_TOPIC     = "co/pompa/powod";
+// ---------------- KLUCZE ENCJI (1.4R, #63): stan co/<klucz>, polecenie co/<klucz>/set ----------------
+const char* K_MANUAL   = "pompa_reczne";      // switch (polecenie ON/OFF)
+const char* K_SETPOINT = "nastawa";           // number (polecenie liczbowe)
+const char* K_SUPPLY   = "temp_zasilanie";
+const char* K_RETURN   = "temp_powrot";
+const char* K_DELTA    = "delta_t";
+const char* K_TREND    = "trend_zasilania";   // C/min; "None" = brak trendu (ticket #52)
+const char* K_PUMP     = "pompa_powod";
+int cmdManual = -1, cmdSetpoint = -1;         // indeksy tematow polecen (z app.addCommand)
+
+// Odczyty z basenu (tylko do wyswietlania): tematy sterownika basenu 5.6R (#63).
+const char* POOL_TEMP_TOPIC   = "basen/temp_powietrza";
+const char* POOL_HUM_TOPIC    = "basen/wilgotnosc";
+const char* POOL_PRESS_TOPIC  = "basen/cisnienie";
+const char* POOL_STATUS_TOPIC = "basen/status";
 
 // ---------------- PARAMETRY ----------------
 constexpr uint32_t WDT_TIMEOUT_MS = 15000UL;
 constexpr uint32_t SENSOR_PUBLISH_MS = 5000UL;                 // publikacja pomiarow (co probke)
 constexpr uint32_t PUMP_PUBLISH_MS = 60000UL;                  // cykliczna publikacja stanu pompy
-constexpr unsigned long DIAGNOSTIC_INTERVAL_MS = 5UL * 60UL * 1000UL;
+// Diagnostyka do HA i log co 5 min: CcApp (CcAppConfig::diagnosticsIntervalMs).
 constexpr uint32_t SUPPLY_RESCAN_MS = 30000UL;                 // ponawianie przypisania czujnika zasilania
 constexpr int32_t SETPOINT_DEFAULT = 300, SETPOINT_MIN = 200, SETPOINT_MAX = 400;   // 0,1 C
 
 // Progi self-diagnostyki (poczatkowe dla C6; po kilku dniach dostroj do wykresow heap z HA).
 
 // ---------------- OBIEKTY ----------------
-WiFiClient espClient;
-PubSubClient client(espClient);
-CcMqttSession mqtt(client);
-CcHaDiscovery ha;
-CcWifi wifi;
-CcOta ota;
-CcSelfDiag selfDiag;
-CcDiagnostics diag;
+CcApp app;                      // 1.4R (#27): Wi-Fi, OTA, self-diagnostyka, diagnostyka, discovery, sesja MQTT, konsola
+CcMqttSession& mqtt = app.mqtt;
+CcWifi& wifi = app.wifi;
+CcSelfDiag& selfDiag = app.selfDiag;
+CcDiagnostics& diag = app.diag;
 CcSettings settings;
 CcCounter idleCounter;
 CcOneWireGpio bus;
@@ -162,7 +169,7 @@ bool supplyAssigned = false, returnPresent = false, supplyAmbiguous = false;
 uint8_t supplyRom[8] = {0};
 char supplyRomText[28] = "NONE";
 
-uint32_t lastSensorPublish = 0, lastPumpPublish = 0, lastDiagnosticTime = 0, lastSupplyScan = 0;
+uint32_t lastSensorPublish = 0, lastPumpPublish = 0, lastSupplyScan = 0;
 
 // =====================================================
 // CZUJNIKI: przypisanie rol po adresach ROM
@@ -242,37 +249,25 @@ const char* returnStatus() {
 }
 
 // =====================================================
-// PUBLIKACJA MQTT
+// PUBLIKACJA MQTT (CcApp: co/<klucz>, retained, brak wartosci = None)
 // =====================================================
-bool pubSetpoint() {
-  char b[20]; int32_t v = settings.get(kSetpoint);
-  snprintf(b, sizeof(b), "%ld.%ld", (long)(v / 10), (long)(v % 10));
-  return mqtt.publish(STATE_SETPOINT_TOPIC, b);
-}
-bool pubManual() { return mqtt.publish(STATE_MANUAL_TOPIC, manualOverride ? "ON" : "OFF"); }
+bool pubSetpoint() { return app.publishFloat(K_SETPOINT, settings.get(kSetpoint) / 10.0f, true, 1); }
+bool pubManual() { return app.publishOnOff(K_MANUAL, manualOverride); }
 bool pubPump() {
-  bool ok = mqtt.publish(STATE_PUMP_TOPIC, coReasonText(logic.reason()));
+  bool ok = app.publishText(K_PUMP, coReasonText(logic.reason()));
   if (ok) { lastPublishedReason = logic.reason(); reasonPublishedOnce = true; lastPumpPublish = millis(); }
   return ok;
 }
-static void fmtTemp(char* b, size_t n, bool valid, float v) {
-  if (valid) snprintf(b, n, "%.1f", (double)v); else snprintf(b, n, "None");   // "None" = nieznany stan w HA
-}
 bool pubMeasurements() {
-  char b[16];
   bool sv = supplyAssigned && ds.valid(supplyIdx);
   float s = sv ? ds.value(supplyIdx) : 0;
-  fmtTemp(b, sizeof(b), sv, s);
-  bool ok = mqtt.publish(STATE_SUPPLY_TOPIC, b);
-  if (supplyTrend.valid()) snprintf(b, sizeof(b), "%.2f", (double)supplyTrend.perMin()); else snprintf(b, sizeof(b), "None");
-  ok &= mqtt.publish(STATE_TREND_TOPIC, b);
+  bool ok = app.publishFloat(K_SUPPLY, s, sv, 1);
+  ok &= app.publishFloat(K_TREND, supplyTrend.perMin(), supplyTrend.valid(), 2);
   if (returnPresent) {
     bool rv = ds.valid(returnIdx);
     float r = rv ? ds.value(returnIdx) : 0;
-    fmtTemp(b, sizeof(b), rv, r);
-    ok &= mqtt.publish(STATE_RETURN_TOPIC, b);
-    fmtTemp(b, sizeof(b), sv && rv, s - r);
-    ok &= mqtt.publish(STATE_DELTA_TOPIC, b);
+    ok &= app.publishFloat(K_RETURN, r, rv, 1);
+    ok &= app.publishFloat(K_DELTA, s - r, sv && rv, 1);
   }
   return ok;
 }
@@ -281,91 +276,55 @@ bool syncStates() {
 }
 
 // =====================================================
-// DISCOVERY
+// DISCOVERY (1.4R, #63: homeassistant/<typ>/co/<klucz>/config; diagnostyke biblioteki CcApp publikuje po tych encjach)
 // =====================================================
-bool publishEntity(const CcHaEntity& e) { return ha.publish(e, mqtt.publisher()); }
-
 bool publishDiscovery() {
   bool ok = true;
   CcHaEntity e;
 
-  e = CcHaEntity(); e.component = "switch"; e.nodeId = "co"; e.objectId = "pompa_reczne"; e.uniqueId = "esp32_co_pompa_reczne";
-  e.name = "Pompa CO reczne wlaczenie"; e.stateTopic = STATE_MANUAL_TOPIC; e.commandTopic = CMD_MANUAL_TOPIC;
+  e = CcHaDiscovery::entity("switch", K_MANUAL, "Pompa CO ręczne włączenie", true);
   e.payloadOn = "ON"; e.payloadOff = "OFF"; e.stateOn = "ON"; e.stateOff = "OFF"; e.icon = "mdi:pump";
-  ok &= publishEntity(e);
+  ok &= app.publishEntity(e);
 
-  e = CcHaEntity(); e.component = "number"; e.nodeId = "co"; e.objectId = "nastawa"; e.uniqueId = "esp32_co_nastawa";
-  e.name = "Temperatura zalaczania pompy CO"; e.stateTopic = STATE_SETPOINT_TOPIC; e.commandTopic = CMD_SETPOINT_TOPIC;
+  e = CcHaDiscovery::entity("number", K_SETPOINT, "Temperatura załączania pompy CO", true);
   e.unit = "°C"; e.deviceClass = "temperature"; e.mode = "box"; e.icon = "mdi:thermometer-chevron-up";
   e.hasRange = true; e.minValue = SETPOINT_MIN / 10.0f; e.maxValue = SETPOINT_MAX / 10.0f; e.step = 0.1f;
-  ok &= publishEntity(e);
+  ok &= app.publishEntity(e);
 
-  e = CcHaEntity(); e.component = "sensor"; e.nodeId = "co"; e.objectId = "temp_zasilanie"; e.uniqueId = "esp32_co_temp_zasilanie";
-  e.name = "Temperatura zasilania CO"; e.stateTopic = STATE_SUPPLY_TOPIC; e.unit = "°C"; e.deviceClass = "temperature";
-  e.stateClass = "measurement"; e.precision = 1;
-  ok &= publishEntity(e);
+  ok &= app.publishEntity(CcHaDiscovery::measurement(K_SUPPLY, "Temperatura zasilania CO", "temperature", "°C", 1));
 
-  e = CcHaEntity(); e.component = "sensor"; e.nodeId = "co"; e.objectId = "trend_zasilania"; e.uniqueId = "esp32_co_trend_zasilania";
-  e.name = "Trend temperatury zasilania CO"; e.stateTopic = STATE_TREND_TOPIC; e.unit = "°C/min";
-  e.stateClass = "measurement"; e.precision = 2; e.icon = "mdi:chart-line-variant";
-  ok &= publishEntity(e);
+  e = CcHaDiscovery::measurement(K_TREND, "Trend temperatury zasilania CO", nullptr, "°C/min", 2);
+  e.icon = "mdi:chart-line-variant";
+  ok &= app.publishEntity(e);
 
   if (returnPresent) {   // zaslepka: bez czujnika powrotu nie tworzymy encji powrotu i DeltaT
-    e = CcHaEntity(); e.component = "sensor"; e.nodeId = "co"; e.objectId = "temp_powrot"; e.uniqueId = "esp32_co_temp_powrot";
-    e.name = "Temperatura powrotu CO"; e.stateTopic = STATE_RETURN_TOPIC; e.unit = "°C"; e.deviceClass = "temperature";
-    e.stateClass = "measurement"; e.precision = 1;
-    ok &= publishEntity(e);
-
-    e = CcHaEntity(); e.component = "sensor"; e.nodeId = "co"; e.objectId = "delta_t"; e.uniqueId = "esp32_co_delta_t";
-    e.name = "Roznica temperatur zasilanie-powrot"; e.stateTopic = STATE_DELTA_TOPIC; e.unit = "K";
-    e.stateClass = "measurement"; e.precision = 1; e.icon = "mdi:thermometer-lines";
-    ok &= publishEntity(e);
+    ok &= app.publishEntity(CcHaDiscovery::measurement(K_RETURN, "Temperatura powrotu CO", "temperature", "°C", 1));
+    e = CcHaDiscovery::measurement(K_DELTA, "Różnica temperatur zasilanie-powrót", nullptr, "K", 1);
+    e.icon = "mdi:thermometer-lines";
+    ok &= app.publishEntity(e);
   }
 
-  e = CcHaEntity(); e.component = "sensor"; e.nodeId = "co"; e.objectId = "pompa_powod"; e.uniqueId = "esp32_co_pompa_powod";
-  e.name = "Stan i powod pracy pompy CO"; e.stateTopic = STATE_PUMP_TOPIC; e.entityCategory = "diagnostic"; e.icon = "mdi:pump";
-  ok &= publishEntity(e);
-
-  if (!diag.publishDiscovery(mqtt.publisher())) ok = false;
+  e = CcHaDiscovery::entity("sensor", K_PUMP, "Stan i powód pracy pompy CO");
+  e.entityCategory = "diagnostic"; e.icon = "mdi:pump";
+  ok &= app.publishEntity(e);
   return ok;
 }
 
+// Encje diagnostyczne projektu (biblioteczne dodaje CcApp).
 void setupDiagnostics() {
-  CcDeviceInfo info;
-  info.topicPrefix = "co";                  // co/diagnostics/<klucz>
-  info.objectPrefix = "co";
-  info.uniquePrefix = "esp32_co";
-  info.availabilityTopic = AVAILABILITY_TOPIC;
-  info.deviceIdentifier = DEVICE_IDENTIFIER;
-  info.deviceName = "Sterownik pompy CO";
-  info.manufacturer = "DIY";
-  info.model = "ESP32-C6 CO Controller";
-  info.swVersion = FW_VERSION;
-  diag.begin(info);
-  ha.begin(info);
-
-  ccAddSystemEntries(diag);
-  ccAddWifiEntries(diag, wifi);
-  ccAddResetEntries(diag, nullptr);
-  ccAddSelfDiagEntries(diag, selfDiag);
-  ccAddMqttEntries(diag, mqtt);
-
   CcEntry e;
-  e = CcEntry(); e.key = "supply_sensor"; e.name = "Czujnik zasilania CO"; e.icon = "mdi:thermometer";
+  e = CcEntry(); e.key = "czujnik_zasilania"; e.name = "Czujnik zasilania CO"; e.icon = "mdi:thermometer";
   e.value = [](char* o, size_t s) { snprintf(o, s, "%s", supplyStatus()); };
   diag.add(e);
-  e = CcEntry(); e.key = "return_sensor"; e.name = "Czujnik powrotu CO"; e.icon = "mdi:thermometer";
+  e = CcEntry(); e.key = "czujnik_powrotu"; e.name = "Czujnik powrotu CO"; e.icon = "mdi:thermometer";
   e.value = [](char* o, size_t s) { snprintf(o, s, "%s", returnStatus()); };
   diag.add(e);
-  e = CcEntry(); e.key = "supply_rom"; e.name = "Adres czujnika zasilania"; e.icon = "mdi:identifier";
+  e = CcEntry(); e.key = "adres_czujnika_zasilania"; e.name = "Adres czujnika zasilania"; e.icon = "mdi:identifier";
   e.value = [](char* o, size_t s) { snprintf(o, s, "%s", supplyRomText); };
   diag.add(e);
-  e = CcEntry(); e.key = "idle_hours"; e.name = "Postoj pompy CO"; e.unit = "h"; e.icon = "mdi:timer-sand";
+  e = CcEntry(); e.key = "postoj_pompy"; e.name = "Postój pompy CO"; e.unit = "h"; e.icon = "mdi:timer-sand";
   e.value = [](char* o, size_t s) { snprintf(o, s, "%lu", (unsigned long)(logic.idleSeconds() / 3600UL)); };
   diag.add(e);
-
-  diag.setYield([]() { ccWatchdog.feed(); });
-  diag.setAfterStates([]() { selfDiag.resetLoopWindow(); });
 }
 
 // =====================================================
@@ -378,7 +337,7 @@ bool parseOnOff(uint8_t, const uint8_t* payload, unsigned int length, bool& on) 
 }
 
 void executeBool(uint8_t index, bool on) {
-  if (index == 0) {   // reczne wlaczenie
+  if ((int)index == cmdManual) {   // reczne wlaczenie
     manualOverride = on;
     CC_LOG("[POMPA] Reczne wlaczenie: %s\n", on ? "ON" : "OFF");
     pubManual();
@@ -386,7 +345,7 @@ void executeBool(uint8_t index, bool on) {
 }
 
 void executeNumber(uint8_t index, float value) {
-  if (index != 1) return;   // nastawa
+  if ((int)index != cmdSetpoint) return;   // nastawa
   long tenths = lroundf(value * 10.0f);
   if (settings.set((uint8_t)kSetpoint, (int32_t)tenths, millis())) {
     CC_LOG("[NASTAWA] %ld.%ld C\n", tenths / 10, tenths % 10);
@@ -396,9 +355,7 @@ void executeNumber(uint8_t index, float value) {
   pubSetpoint();   // zawsze: potwierdza przyjeta wartosc albo cofa suwak w HA
 }
 
-void onSessionReady() {
-  diag.publishStates(mqtt.publisher());
-  lastDiagnosticTime = millis();
+void onSessionReady() {   // diagnostyke HA publikuje CcApp
   CC_LOG("[MQTT] Sesja zsynchronizowana.\n");
 }
 
@@ -429,16 +386,14 @@ void controlStep(uint32_t now) {
   idleCounter.set(logic.idleSeconds());
 }
 
-void diagnostics(unsigned long now) {
-  if (now - lastDiagnosticTime < DIAGNOSTIC_INTERVAL_MS) return;
-  lastDiagnosticTime = now;
+// Log szeregowy co 5 min (CcApp wywoluje przed publikacja diagnostyki do HA).
+void logDiagnostics() {
   CC_LOG("----- DIAGNOSTYKA CO %s -----\n", FW_VERSION);
   CC_LOG("Wolny heap: %u B | minimum: %u B | najwiekszy blok: %u B\n",
          (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
-  CC_LOG("Wi-Fi: %s | MQTT: %s | sesja: %s\n", wifi.connected() ? "OK" : "BRAK", client.connected() ? "OK" : "BRAK", mqtt.ready() ? "GOTOWA" : "NIEGOTOWA");
+  CC_LOG("Wi-Fi: %s | MQTT: %s | sesja: %s\n", wifi.connected() ? "OK" : "BRAK", mqtt.connected() ? "OK" : "BRAK", mqtt.ready() ? "GOTOWA" : "NIEGOTOWA");
   CC_LOG("Pompa: %s (%s) | czujnik zasilania: %s | powrotu: %s | postoj: %lu h\n", relayState ? "ON" : "OFF",
          coReasonText(logic.reason()), supplyStatus(), returnStatus(), (unsigned long)(logic.idleSeconds() / 3600UL));
-  if (mqtt.ready() && !diag.publishStates(mqtt.publisher())) CC_LOG("[MQTT] Niepelna publikacja diagnostyki.\n");
 }
 
 // =====================================================
@@ -462,10 +417,29 @@ void setup() {
   CC_LOG("\n========================================\n ESP32-C6 CO CONTROLLER %s (ControllerCore %s)\n========================================\n",
          FW_VERSION, CC_VERSION);
 
-  CcReset::incrementBootCount("co", "boots");
-  CC_LOG("[START] Powod resetu: %s | licznik startow: %lu | pompa OFF do pierwszego odczytu.\n",
-         CcReset::reasonText(), (unsigned long)CcReset::bootCount());
-  ccWatchdog.begin(WDT_TIMEOUT_MS);
+  // Konfiguracja ControllerCore (CcApp, #27). Licznik startow w przestrzeni NVS "co"/"boots" (jak od 1.0R).
+  CcAppConfig cfg;
+  cfg.prefix = DEVICE_PREFIX;
+  cfg.deviceName = DEVICE_NAME;
+  cfg.model = DEVICE_MODEL;
+  cfg.swVersion = FW_VERSION;
+  cfg.bootNamespace = "co";
+  cfg.bootKey = "boots";
+  cfg.watchdogMs = WDT_TIMEOUT_MS;
+  cfg.wifi.ssid = WIFI_SSID;
+  cfg.wifi.password = WIFI_PASSWORD;
+  cfg.ota.hostname = OTA_HOSTNAME;
+  cfg.ota.password = OTA_PASSWORD;
+  cfg.ota.placeholderPassword = "ZMIEN_HASLO_OTA";
+  cfg.selfDiag.weakRssiDbm = SELFDIAG_WEAK_RSSI_DBM;
+  cfg.mqtt.server = MQTT_SERVER;
+  cfg.mqtt.port = MQTT_PORT;
+  cfg.mqtt.clientId = MQTT_CLIENT_ID;
+  cfg.mqtt.user = MQTT_USER;
+  cfg.mqtt.password = MQTT_PASSWORD;
+
+  app.beginBoot(cfg);   // licznik startow (log z powodem resetu) i watchdog
+  CC_LOG("[START] Pompa OFF do pierwszego odczytu.\n");
 
   settings.begin("co", 10000);
   kSetpoint = settings.add("on_temp", SETPOINT_DEFAULT, SETPOINT_MIN, SETPOINT_MAX);
@@ -486,58 +460,32 @@ void setup() {
   display.begin();   // blad wyswietlacza nie moze zatrzymac sterowania
   ccWatchdog.feed();
 
-  CcWifiConfig wifiConfig;
-  wifiConfig.ssid = WIFI_SSID;
-  wifiConfig.password = WIFI_PASSWORD;
-  wifi.begin(wifiConfig);
-
-  CcOtaConfig otaConfig;
-  otaConfig.hostname = OTA_HOSTNAME;
-  otaConfig.password = OTA_PASSWORD;
-  otaConfig.placeholderPassword = "ZMIEN_HASLO_OTA";
-  ota.begin(otaConfig);
-
-  CcSelfDiagConfig sd;
-  sd.weakRssiDbm = SELFDIAG_WEAK_RSSI_DBM;
-  selfDiag.begin(sd);
+  // Moduly ControllerCore: Wi-Fi, OTA, self-diagnostyka, diagnostyka, discovery, sesja MQTT, konsola.
+  app.begin(cfg);
   flagSensorFail = selfDiag.addAppFlag("SENSOR_FAIL");
   flagOverheat = selfDiag.addAppFlag("OVERHEAT");
-
   setupDiagnostics();
-
-  CcMqttConfig mc;
-  mc.server = MQTT_SERVER;
-  mc.port = MQTT_PORT;
-  mc.clientId = MQTT_CLIENT_ID;
-  mc.user = MQTT_USER;
-  mc.password = MQTT_PASSWORD;
-  mc.availabilityTopic = AVAILABILITY_TOPIC;
-  mqtt.begin(mc);
-  mqtt.addCommandTopic(CMD_MANUAL_TOPIC);                          // indeks 0: reczne wlaczenie (ON/OFF)
-  mqtt.addCommandTopic(CMD_SETPOINT_TOPIC, CcCmdKind::Number);     // indeks 1: nastawa (liczba)
-  extPoolTemp = mqtt.addExternalTopic("kolektor/aht/temp");        // odczyty basenu (tylko odczyt)
-  extPoolHum = mqtt.addExternalTopic("kolektor/aht/humidity");
-  extPoolPress = mqtt.addExternalTopic("kolektor/bmp/pressure");
-  extPoolStatus = mqtt.addExternalTopic("kolektor/status");
+  cmdManual = app.addCommand(K_MANUAL);                          // co/pompa_reczne/set (ON/OFF)
+  cmdSetpoint = app.addCommand(K_SETPOINT, CcCmdKind::Number);   // co/nastawa/set (liczba)
+  extPoolTemp = mqtt.addExternalTopic(POOL_TEMP_TOPIC);          // odczyty basenu (tylko odczyt)
+  extPoolHum = mqtt.addExternalTopic(POOL_HUM_TOPIC);
+  extPoolPress = mqtt.addExternalTopic(POOL_PRESS_TOPIC);
+  extPoolStatus = mqtt.addExternalTopic(POOL_STATUS_TOPIC);
   mqtt.onExternal(onExternalTopic);
   mqtt.onParse(parseOnOff);
   mqtt.onExecute(executeBool);
   mqtt.onExecuteNumber(executeNumber);
   mqtt.onSync(syncStates);
-  mqtt.onDiscovery(publishDiscovery);
-  mqtt.onSessionReady(onSessionReady);
+  app.onDiscovery(publishDiscovery);
+  app.onSessionReady(onSessionReady);
+  app.onDiagnosticsLog(logDiagnostics);
 
-  lastDiagnosticTime = millis();
   CC_LOG("[START] Inicjalizacja zakonczona.\n");
 }
 
 void loop() {
-  selfDiag.beginLoop();
-  uint32_t now = millis();
-
-  wifi.loop(now);
-  ota.loop();
-  mqtt.loop(now, wifi.connected());
+  // Self-diagnostyka, Wi-Fi, OTA, sesja MQTT i konsola.
+  uint32_t now = app.loopBegin();
 
   // Sterowanie pompa: zawsze, rowniez bez Wi-Fi/MQTT.
   if (!supplyAssigned && now - lastSupplyScan >= SUPPLY_RESCAN_MS) {   // czujnik zasilania podlaczony pozniej
@@ -584,12 +532,8 @@ void loop() {
     if (now - lastSensorPublish >= SENSOR_PUBLISH_MS) { lastSensorPublish = now; pubMeasurements(); }
     if (now - lastPumpPublish >= PUMP_PUBLISH_MS) pubPump();
   }
-  diagnostics(now);
 
-  selfDiag.reportRssi(millis(), wifi.rssi(), wifi.connected());
-
-  selfDiag.endLoop(ota.spentMs());
-  ccServiceProblemFlag(diag, selfDiag, mqtt.publisher(), mqtt.ready());
-  ccWatchdog.feed();
+  // Diagnostyka co 5 min, RSSI, koniec pomiaru petli (bez OTA), "Problem sterownika", watchdog.
+  app.loopEnd();
   delay(5);
 }
