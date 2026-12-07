@@ -1,4 +1,4 @@
-#include <ControllerCore.h>   // biblioteka ControllerCore >= 1.5.0 (5.5R: encja select trybu pompy obiegowej)
+#include <ControllerCore.h>   // biblioteka ControllerCore >= 1.6.0 (5.6R: CcApp, wspolny schemat tematow)
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <Adafruit_AHTX0.h>
@@ -10,11 +10,9 @@
 #include "PoolSolarLogic.h"   // automatyka pompy obiegowej (ticket #57), testy: tests/pool_solar_logic
 
 // =====================================================
-// ESP32 POOL CONTROLLER 5.5R
-// Sesja MQTT (polaczenie, synchronizacja, kolejka polecen) i discovery encji projektu pochodza
-// z biblioteki ControllerCore 1.1.0 (zainstaluj ControllerCore-1.1.0.zip), razem z watchdogiem,
-// Wi-Fi, OTA, reset/RTC, diagnostyka i self-diagnostyka.
-// 5.5R wymaga ControllerCore 1.5.0 (pole options w CcHaEntity).
+// ESP32 POOL CONTROLLER 5.6R
+// Wymaga ControllerCore 1.6.0: fasada CcApp (licznik startow, watchdog, Wi-Fi, OTA, self-diagnostyka, diagnostyka HA,
+// discovery, sesja MQTT, konsola) i wspolny schemat tematow (#27, #63).
 // Platforma docelowa: ESP32-WROOM-32U, Arduino-ESP32 3.x
 // Przekazniki pomp: aktywne HIGH (HIGH=ON, LOW=OFF).
 //
@@ -22,8 +20,10 @@
 //  - POWERON / reset przyciskiem EN: pompy OFF.
 //  - WDT / PANIC / BROWNOUT / SOFTWARE (np. OTA): powrot do ostatniego stanu (pamiec RTC).
 //  - 3 awaryjne restarty bez 10 min stabilnej pracy: pompy OFF.
-// Tematy MQTT, unique_id i encje HA z 5.0R bez zmian, poza przelacznikiem "Pompa Obiegowa" (5.5R: usuniety). Nowe encje z prefiksem esp32_kolektor_ (jak diagnostyka).
-// Zmiana wzgledem 5.0R: kolejka polecen ma 12 miejsc (bylo 8).
+// 5.6R (#63): NOWY SCHEMAT tematow i encji (prefiks "basen" zamiast "kolektor"): stan basen/<klucz>, polecenie
+// basen/<klucz>/set, diagnostyka basen/diagnostics/<klucz>, dostepnosc basen/status, unique_id esp32_basen_<klucz>.
+// Nowe urzadzenie w HA ("Sterownik basenu"); stare encje i urzadzenie usun recznie (MQTT Explorer / HA).
+// Mapowanie starych tematow: README sterownika basenu. Konsola: Serial albo basen/konsola (encje, usun <typ> <klucz>).
 // 5.5R (ticket #13): DS18B20 przez CcDs18b20 z ControllerCore (biblioteki OneWire i DallasTemperature nie sa juz potrzebne);
 // pojedynczy blad odczytu nie kasuje temperatury (do 2 kolejnych bledow zostaje ostatnia wartosc).
 // 5.5R (ticket #57): fotorezystor (GPIO 35) i encja "Natezenie swiatla" usuniete.
@@ -33,7 +33,7 @@
 // i temat kolektor/cmd/obiegowa usuniete; czy pompa pracuje, widac w stanie automatyki. Automatyka dziala bez Wi-Fi i MQTT.
 // =====================================================
 
-constexpr const char* FW_VERSION = "5.5R";
+constexpr const char* FW_VERSION = "5.6R";
 
 // WEAK_WIFI (ControllerCore 1.4): RSSI ponizej tej wartosci przez 5 min = "Problem sterownika" (0 = wylaczone).
 constexpr int16_t SELFDIAG_WEAK_RSSI_DBM = -80;
@@ -55,10 +55,12 @@ const char* OTA_PASSWORD  = CC_OTA_PASSWORD;
 // ===================================================================
 // IDENTYFIKATORY URZADZENIA (inne w kazdym kontrolerze)
 // ===================================================================
+// Prefiks tematow i identyfikatorow (#63): stan basen/<klucz>, dostepnosc basen/status, unique_id esp32_basen_<klucz>.
+const char* DEVICE_PREFIX = "basen";
+const char* DEVICE_NAME = "Sterownik basenu";
+const char* DEVICE_MODEL = "ESP32-WROOM-32U · pompy basenu i kolektora, pogoda";
 const char* OTA_HOSTNAME = "kolektor-basen";   // nazwa w Arduino IDE (Narzedzia > Port > sieciowe)
-const char* MQTT_CLIENT_ID = "ESP32_Kolektor"; // Zachowano ID v3.1
-const char* AVAILABILITY_TOPIC = "kolektor/status";
-const char* DEVICE_IDENTIFIER = "esp32_kolektor_01"; // Zachowano identyfikator v3.1
+const char* MQTT_CLIENT_ID = "ESP32_Kolektor"; // bez zmian (moze byc uzyty w ACL brokera)
 
 // ---------------- GPIO ----------------
 constexpr uint8_t ONE_WIRE_BUS   = 4;
@@ -101,10 +103,6 @@ int8_t dsAfterIdx = -1;
 uint32_t dsLastReadCount = 0;
 Adafruit_AHTX0 aht;
 Adafruit_BMP280 bmp;
-WiFiClient espClient;
-PubSubClient client(espClient);
-CcMqttSession mqtt(client);   // sesja MQTT + kolejka polecen (ControllerCore 1.1.0)
-CcHaDiscovery ha;             // builder discovery encji projektu
 
 const uint8_t czujnikPrzedKolektorem[8] = { 0x28, 0x4F, 0x47, 0xB2, 0x00, 0x00, 0x00, 0x61 };
 const uint8_t czujnikZaKolektorem[8]   = { 0x28, 0xC8, 0x44, 0x77, 0xB0, 0x24, 0x06, 0x63 };
@@ -143,22 +141,22 @@ SolarMode lastPublishedMode = SolarMode::Auto;
 bool solarPublishPending = true;
 
 // ---------------- BIBLIOTEKA ControllerCore ----------------
-CcWifi wifi;
-CcOta ota;
+CcApp app;                      // 5.6R (#27): Wi-Fi, OTA, self-diagnostyka, diagnostyka, discovery, sesja MQTT, konsola
+CcMqttSession& mqtt = app.mqtt;
+CcWifi& wifi = app.wifi;
+CcSelfDiag& selfDiag = app.selfDiag;
+CcDiagnostics& diag = app.diag;
 CcRtcState rtc;           // w polu value() przechowujemy maske pomp (bit0 = piaskowa, bit1 = obiegowa)
-CcSelfDiag selfDiag;
-CcDiagnostics diag;
 
 // ---------------- INTERWALY ----------------
 constexpr uint32_t WDT_TIMEOUT_MS = 15000UL;
 constexpr unsigned long SENSOR_INTERVAL_MS = 15000UL;
 constexpr uint32_t DS_CONVERSION_WAIT_MS = 800UL;     // konwersja 12-bit: maks. 750 ms
 constexpr uint8_t DS_FAIL_LIMIT = 3;                  // tyle kolejnych bledow = czujnik niedostepny (wczesniej trzymana ostatnia wartosc)
-constexpr unsigned long DIAGNOSTIC_INTERVAL_MS = 5UL * 60UL * 1000UL;
 constexpr unsigned long SENSOR_INIT_RETRY_INTERVAL_MS = 60000UL;
+// Diagnostyka do HA i log co 5 min: CcApp (CcAppConfig::diagnosticsIntervalMs).
 
 unsigned long lastSensorCycle = 0;
-unsigned long lastDiagnosticTime = 0;
 unsigned long lastSensorInitRetry = 0;
 
 // ---------------- SELF-DIAGNOSTYKA: PROGI (dobrane z wykresow HA, 22-26.11.2026) ----------------
@@ -167,32 +165,31 @@ unsigned long lastSensorInitRetry = 0;
 // Prog petli: nie nizej niz ok. 4 s, bo nieudane polaczenie z brokerem MQTT blokuje petle do ok. 3 s (limit polaczenia
 // TCP); WDT = 15 s, wiec 4 s jest nadal ponizej 1/3 WDT.
 
-// ---------------- TEMATY V3.1 ----------------
-const char* CMD_SAND_TOPIC = "kolektor/cmd/piaskowa";
-const char* STATE_SAND_TOPIC = "kolektor/state/piaskowa";
-const char* STATE_CIRC_TOPIC = "kolektor/state/obiegowa";
-
-// ---------------- TEMATY 5.5R (ticket #57) ----------------
-const char* CMD_MODE_TOPIC = "kolektor/cmd/tryb";
-const char* STATE_MODE_TOPIC = "kolektor/automatyka/tryb";
-const char* STATE_SOLAR_TOPIC = "kolektor/automatyka/stan";
-const char* STATE_LOCKOUT_TOPIC = "kolektor/automatyka/blokada";
-const char* STATE_IRRADIANCE_TOPIC = "kolektor/pv/naslonecznienie";
-const char* STATE_PV_CURRENT_TOPIC = "kolektor/pv/prad";
-const char* STATE_DT_TOPIC = "kolektor/dt";
+// ---------------- KLUCZE ENCJI (5.6R, #63): stan basen/<klucz>, polecenie basen/<klucz>/set ----------------
+const char* K_SAND = "pompa_piaskowa";         // switch (polecenie ON/OFF)
+const char* K_CIRC = "pompa_obiegowa";         // binary_sensor: czy pompa obiegowa pracuje
+const char* K_MODE = "tryb_obiegowej";         // select (polecenie tekstowe)
+const char* K_SOLAR = "automatyka_stan";
+const char* K_LOCKOUT = "automatyka_blokada";
+const char* K_IRRADIANCE = "naslonecznienie";
+const char* K_PV_CURRENT = "pv_prad";
+const char* K_DT = "zysk_dt";
+const char* K_TEMP_BEFORE = "temp_przed";
+const char* K_TEMP_AFTER = "temp_za";
+const char* K_RAIN = "deszcz";                 // binary_sensor
+const char* K_RAIN_PCT = "deszcz_procent";
+const char* K_AIR_TEMP = "temp_powietrza";     // tez na ekranie sterownika CO
+const char* K_AIR_HUM = "wilgotnosc";          // tez na ekranie sterownika CO
+const char* K_PRESSURE = "cisnienie";          // tez na ekranie sterownika CO
+int cmdSand = -1, cmdMode = -1;                // indeksy tematow polecen (z app.addCommand)
 
 // =====================================================
-// PUBLIKACJA MQTT – retained state
+// PUBLIKACJA MQTT – retained state (CcApp: basen/<klucz>, brak wartosci = None)
 // =====================================================
-// Wszystkie publikacje przez CcMqttSession (sprawdza polaczenie, loguje bledy).
-bool publishText(const char* topic, const char* payload, bool retained = true) {
-  return mqtt.publish(topic, payload, retained);
-}
-
 bool publishPumpStates() {
-  if (!client.connected()) return false;
-  bool a = publishText(STATE_SAND_TOPIC, pumpSandState ? "ON" : "OFF");
-  bool b = publishText(STATE_CIRC_TOPIC, pumpCirculationState ? "ON" : "OFF");
+  if (!mqtt.connected()) return false;
+  bool a = app.publishOnOff(K_SAND, pumpSandState);
+  bool b = app.publishOnOff(K_CIRC, pumpCirculationState);
   return a && b;
 }
 
@@ -209,13 +206,13 @@ void setPump(uint8_t pump, bool turnOn, bool publishState = true) {
     pumpSandState = turnOn;
     savePumpsToRtc();
     Serial.printf("[POMPA] Piaskowa: %s\n", turnOn ? "ON" : "OFF");
-    if (publishState && client.connected()) publishText(STATE_SAND_TOPIC, turnOn ? "ON" : "OFF");
+    if (publishState && mqtt.connected()) app.publishOnOff(K_SAND, turnOn);
   } else if (pump == 1) {
     digitalWrite(RELAY_OBIEGOWA, turnOn ? HIGH : LOW);
     pumpCirculationState = turnOn;
     savePumpsToRtc();
     Serial.printf("[POMPA] Obiegowa: %s\n", turnOn ? "ON" : "OFF");
-    if (publishState && client.connected()) publishText(STATE_CIRC_TOPIC, turnOn ? "ON" : "OFF");
+    if (publishState && mqtt.connected()) app.publishOnOff(K_CIRC, turnOn);
   }
 }
 
@@ -275,13 +272,11 @@ uint32_t lockoutMinutes() {
 
 // Stan automatyki do HA (tryb, stan, pozostala blokada). Tylko przez CcMqttSession.
 bool publishSolarStates() {
-  if (!client.connected()) return false;
-  char value[12];
+  if (!mqtt.connected()) return false;
   uint32_t lockMin = lockoutMinutes();
-  snprintf(value, sizeof(value), "%lu", (unsigned long)lockMin);
-  bool ok = publishText(STATE_MODE_TOPIC, solarModeText(solar.mode()));
-  ok &= publishText(STATE_SOLAR_TOPIC, solarStateText(solar.state()));
-  ok &= publishText(STATE_LOCKOUT_TOPIC, value);
+  bool ok = app.publishText(K_MODE, solarModeText(solar.mode()));
+  ok &= app.publishText(K_SOLAR, solarStateText(solar.state()));
+  ok &= app.publishInt(K_LOCKOUT, (long)lockMin);
   if (ok) {
     lastPublishedMode = solar.mode();
     lastPublishedSolarState = solar.state();
@@ -325,13 +320,14 @@ bool parsePumpCommand(uint8_t, const uint8_t* payload, unsigned int length, bool
 }
 
 // Wykonanie polecenia z kolejki (biblioteka wywoluje maks. raz na obieg loop(), tylko przy gotowej sesji).
-// Jedyny temat ON/OFF to pompa piaskowa (indeks 0). Pompa obiegowa od 5.5R tylko przez tryb (select).
-void executePumpCommand(uint8_t pump, bool on) {
-  if (pump == 0) setPump(0, on, true);
+// Jedyny temat ON/OFF to pompa piaskowa. Pompa obiegowa od 5.5R tylko przez tryb (select).
+void executePumpCommand(uint8_t index, bool on) {
+  if ((int)index == cmdSand) setPump(0, on, true);
 }
 
 // Polecenie trybu z encji HA: "auto" / "reczne ON" / "reczne OFF".
-void executeModeCommand(uint8_t, const char* text) {
+void executeModeCommand(uint8_t index, const char* text) {
+  if ((int)index != cmdMode) return;
   SolarMode m;
   if (strcmp(text, solarModeText(SolarMode::Auto)) == 0) m = SolarMode::Auto;
   else if (strcmp(text, solarModeText(SolarMode::ManualOn)) == 0) m = SolarMode::ManualOn;
@@ -347,127 +343,73 @@ void executeModeCommand(uint8_t, const char* text) {
 }
 
 // =====================================================
-// DIAGNOSTYKA HA – encje biblioteczne + encje projektu
+// DIAGNOSTYKA HA – encje biblioteczne (CcApp) + encje projektu
 // =====================================================
+// Z biblioteki (CcApp): uptime, free_heap, min_free_heap, max_alloc_heap, wifi_reconnects, wifi_rssi,
+// wifi_disconnect_reason, reset_reason, boot_count, loop_max_ms, problem_reason, problem, mqtt_reconnects, dropped_commands.
 void setupDiagnostics() {
-  CcDeviceInfo info;
-  info.topicPrefix = "kolektor";            // kolektor/diagnostics/<klucz>
-  info.objectPrefix = "kolektor";           // homeassistant/sensor/kolektor_<klucz>/config
-  info.uniquePrefix = "esp32_kolektor";     // unique_id: esp32_kolektor_<klucz>
-  info.availabilityTopic = AVAILABILITY_TOPIC;
-  info.deviceIdentifier = DEVICE_IDENTIFIER;
-  info.deviceName = "Sterownik Basenu i Kolektora";
-  info.manufacturer = "DIY";
-  info.model = "ESP32 Pool Controller";
-  info.swVersion = FW_VERSION;
-  diag.begin(info);
-  ha.begin(info);
-
-  // Z biblioteki: uptime, free_heap, min_free_heap, max_alloc_heap, wifi_reconnects, wifi_rssi,
-  // wifi_disconnect_reason, reset_reason, boot_count, loop_max_ms, problem_reason, problem.
-  ccAddSystemEntries(diag);
-  ccAddWifiEntries(diag, wifi);
-  ccAddResetEntries(diag, nullptr);
-  ccAddSelfDiagEntries(diag, selfDiag);
-
-  ccAddMqttEntries(diag, mqtt);   // mqtt_reconnects, dropped_commands
-
-  // Encje specyficzne dla projektu.
   CcEntry e;
-  e = CcEntry(); e.key = "pump_restore"; e.name = "Pompy po ostatnim resecie"; e.icon = "mdi:pump";
-  e.diagnosticCategory = false;   // 5.5R: w sensorach, nie w diagnostyce
+  e = CcEntry(); e.key = "pompy_po_resecie"; e.name = "Pompy po ostatnim resecie"; e.icon = "mdi:pump";
+  e.diagnosticCategory = false;   // w sensorach, nie w diagnostyce
   e.value = [](char* o, size_t s) { snprintf(o, s, "%s", pumpRestoreInfo); };
   diag.add(e);
-
-  diag.setYield([]() { ccWatchdog.feed(); });                              // karmienie watchdoga miedzy publikacjami
-  diag.setAfterStates([]() { selfDiag.resetLoopWindow(); }); // okno "najdluzszej petli" od ostatniej publikacji
 }
 
 // =====================================================
-// HOME ASSISTANT DISCOVERY – encje projektu
+// HOME ASSISTANT DISCOVERY – encje projektu (5.6R, #63: homeassistant/<typ>/basen/<klucz>/config)
 // =====================================================
-// Wspolna podstawa encji: homeassistant/<component>/kolektor/<objectId>/config. Pola dodatkowe (klasa, jednostka,
-// ikona, precyzja, opcje) ustawia sie w miejscu uzycia. Encje z 5.0R maja unique_id rowny objectId (bez zmian),
-// encje od 5.5R maja unique_id z prefiksem "esp32_kolektor_" (jak encje diagnostyczne biblioteki).
-CcHaEntity kolektorEntity(const char* component, const char* objectId, const char* uniqueId,
-                          const char* name, const char* stateTopic) {
-  CcHaEntity e;
-  e.component = component;
-  e.nodeId = "kolektor";
-  e.objectId = objectId;
-  e.uniqueId = uniqueId;
-  e.name = name;
-  e.stateTopic = stateTopic;
-  return e;
-}
-
-// Czujnik pomiarowy (state_class: measurement).
-CcHaEntity kolektorMeasurement(const char* objectId, const char* uniqueId, const char* name, const char* stateTopic,
-                               const char* deviceClass, const char* unit) {
-  CcHaEntity e = kolektorEntity("sensor", objectId, uniqueId, name, stateTopic);
-  e.deviceClass = deviceClass;
-  e.unit = unit;
-  e.stateClass = "measurement";
-  return e;
-}
-
-bool publishEntity(const CcHaEntity& e) { return ha.publish(e, mqtt.publisher()); }
-
+// Temat stanu, polecenia i unique_id wylicza biblioteka z klucza. Diagnostyke biblioteki CcApp publikuje po tych encjach.
 bool publishDiscovery() {
   bool ok = true;
   CcHaEntity e;
 
-  // ---- encje z 5.0R (unique_id i tematy bez zmian) ----
-  ok &= publishEntity(kolektorMeasurement("temp_przed", "temp_przed", "Temperatura przed kolektorem", "kolektor/temp_przed", "temperature", "°C"));
-  ok &= publishEntity(kolektorMeasurement("temp_za", "temp_za", "Temperatura za kolektorem", "kolektor/temp_za", "temperature", "°C"));
+  ok &= app.publishEntity(CcHaDiscovery::measurement(K_TEMP_BEFORE, "Temperatura przed kolektorem", "temperature", "°C", 1));
+  ok &= app.publishEntity(CcHaDiscovery::measurement(K_TEMP_AFTER, "Temperatura za kolektorem", "temperature", "°C", 1));
 
-  e = kolektorEntity("switch", "pompa_piaskowa", "pompa_piaskowa", "Pompa Piaskowa", STATE_SAND_TOPIC);
-  e.commandTopic = CMD_SAND_TOPIC; e.payloadOn = "ON"; e.payloadOff = "OFF"; e.optimistic = 0;
-  ok &= publishEntity(e);
+  e = CcHaDiscovery::entity("switch", K_SAND, "Pompa piaskowa", true);
+  e.payloadOn = "ON"; e.payloadOff = "OFF"; e.stateOn = "ON"; e.stateOff = "OFF"; e.optimistic = 0; e.icon = "mdi:pump";
+  ok &= app.publishEntity(e);
 
-  e = kolektorEntity("binary_sensor", "deszcz_bin", "deszcz_bin", "Wykrywanie deszczu", "kolektor/deszcz/stan");
+  e = CcHaDiscovery::entity("binary_sensor", K_CIRC, "Pompa obiegowa");
+  e.deviceClass = "running"; e.icon = "mdi:pump";
+  ok &= app.publishEntity(e);
+
+  e = CcHaDiscovery::entity("binary_sensor", K_RAIN, "Wykrywanie deszczu");
   e.deviceClass = "moisture";
-  ok &= publishEntity(e);
+  ok &= app.publishEntity(e);
 
-  e = kolektorEntity("sensor", "deszcz_analog", "deszcz_analog", "Intensywnosc deszczu", "kolektor/deszcz/analog");
-  e.unit = "%";
-  ok &= publishEntity(e);
+  e = CcHaDiscovery::entity("sensor", K_RAIN_PCT, "Intensywność deszczu");
+  e.unit = "%"; e.icon = "mdi:weather-rainy";
+  ok &= app.publishEntity(e);
 
-  ok &= publishEntity(kolektorMeasurement("aht_temp", "aht_temp", "Temperatura powietrza", "kolektor/aht/temp", "temperature", "°C"));
-  ok &= publishEntity(kolektorMeasurement("aht_humidity", "aht_humidity", "Wilgotnosc powietrza", "kolektor/aht/humidity", "humidity", "%"));
-  ok &= publishEntity(kolektorMeasurement("bmp_pressure", "bmp_pressure", "Cisnienie atmosferyczne", "kolektor/bmp/pressure", "pressure", "hPa"));
+  ok &= app.publishEntity(CcHaDiscovery::measurement(K_AIR_TEMP, "Temperatura powietrza", "temperature", "°C", 1));
+  ok &= app.publishEntity(CcHaDiscovery::measurement(K_AIR_HUM, "Wilgotność powietrza", "humidity", "%", 0));
+  ok &= app.publishEntity(CcHaDiscovery::measurement(K_PRESSURE, "Ciśnienie atmosferyczne", "pressure", "hPa", 0));
 
-  // ---- 5.5R (ticket #57): panel PV i automatyka pompy obiegowej ----
-  e = kolektorMeasurement("naslonecznienie", "esp32_kolektor_naslonecznienie", "Naslonecznienie", STATE_IRRADIANCE_TOPIC, "irradiance", "W/m²");
-  e.precision = 0;
-  ok &= publishEntity(e);
+  // panel PV i automatyka pompy obiegowej (#57)
+  ok &= app.publishEntity(CcHaDiscovery::measurement(K_IRRADIANCE, "Nasłonecznienie", "irradiance", "W/m²", 0));
+  ok &= app.publishEntity(CcHaDiscovery::measurement(K_PV_CURRENT, "Prąd panelu PV", "current", "mA", 1));
 
-  e = kolektorMeasurement("pv_prad", "esp32_kolektor_pv_prad", "Prad panelu PV", STATE_PV_CURRENT_TOPIC, "current", "mA");
-  e.precision = 1;
-  ok &= publishEntity(e);
+  e = CcHaDiscovery::measurement(K_DT, "Zysk kolektora dT", nullptr, "K", 1);
+  e.icon = "mdi:thermometer-lines";
+  ok &= app.publishEntity(e);
 
-  e = kolektorMeasurement("zysk_dt", "esp32_kolektor_zysk_dt", "Zysk kolektora dT", STATE_DT_TOPIC, nullptr, "K");
-  e.precision = 1; e.icon = "mdi:thermometer-lines";
-  ok &= publishEntity(e);
-
-  // Stan automatyki; z niego wynika tez, czy pompa pracuje (PRZEPLUKANIE / PRACA / RECZNIE_ON).
-  e = kolektorEntity("sensor", "automatyka_stan", "esp32_kolektor_automatyka_stan", "Stan automatyki pompy obiegowej", STATE_SOLAR_TOPIC);
+  // Stan automatyki; z niego wynika tez powod pracy pompy (PRZEPLUKANIE / PRACA / RECZNIE_ON).
+  e = CcHaDiscovery::entity("sensor", K_SOLAR, "Stan automatyki pompy obiegowej");
   e.icon = "mdi:state-machine";
-  ok &= publishEntity(e);
+  ok &= app.publishEntity(e);
 
-  e = kolektorEntity("sensor", "automatyka_blokada", "esp32_kolektor_automatyka_blokada", "Blokada startu pompy obiegowej", STATE_LOCKOUT_TOPIC);
+  e = CcHaDiscovery::entity("sensor", K_LOCKOUT, "Blokada startu pompy obiegowej");
   e.unit = "min"; e.icon = "mdi:timer-lock-outline";
-  ok &= publishEntity(e);
+  ok &= app.publishEntity(e);
 
-  // Tryb pracy (select, ControllerCore 1.5.0): opcje = teksty solarModeText(), polecenie tekstowe na CMD_MODE_TOPIC.
+  // Tryb pracy (select): opcje = teksty solarModeText(), polecenie tekstowe na basen/tryb_obiegowej/set.
   static const char* const MODE_OPTIONS[] = {
     solarModeText(SolarMode::Auto), solarModeText(SolarMode::ManualOn), solarModeText(SolarMode::ManualOff) };
-  e = kolektorEntity("select", "tryb_obiegowej", "esp32_kolektor_tryb_obiegowej", "Tryb pompy obiegowej", STATE_MODE_TOPIC);
-  e.commandTopic = CMD_MODE_TOPIC; e.icon = "mdi:pump";
+  e = CcHaDiscovery::entity("select", K_MODE, "Tryb pompy obiegowej", true);
+  e.icon = "mdi:pump";
   e.options = MODE_OPTIONS; e.optionCount = 3;
-  ok &= publishEntity(e);
-
-  if (!diag.publishDiscovery(mqtt.publisher())) ok = false; // encje diagnostyczne z biblioteki
+  ok &= app.publishEntity(e);
   return ok;
 }
 
@@ -626,33 +568,26 @@ void startSensorCycle(unsigned long now) {
   }
 }
 
-bool publishFloat(const char* topic, float value, bool valid, uint8_t decimals = 2) {
-  if (!valid || !isfinite(value)) return publishText(topic, "None");   // "None" = stan nieznany w HA (tekst "unknown" daje ostrzezenie przy encji liczbowej)
-  char payload[24];
-  snprintf(payload, sizeof(payload), "%.*f", (int)decimals, value);
-  return publishText(topic, payload);
-}
-
+// Precyzja liczb (5.6R): temperatury 2 miejsca (jak w 5.5R; HA wyswietla 1), wilgotnosc i cisnienie 1, PV jak w 5.5R.
 bool publishCurrentSensorStates() {
-  if (!client.connected()) return false;
+  if (!mqtt.connected()) return false;
   bool ok = true;
-  ok &= publishFloat("kolektor/temp_przed", tempBefore, dsBeforeAvailable);
-  ok &= publishFloat("kolektor/temp_za", tempAfter, dsAfterAvailable);
+  ok &= app.publishFloat(K_TEMP_BEFORE, tempBefore, dsBeforeAvailable, 2);
+  ok &= app.publishFloat(K_TEMP_AFTER, tempAfter, dsAfterAvailable, 2);
   if (rainPercent >= 0) {
-    char value[8]; snprintf(value, sizeof(value), "%d", rainPercent);
-    ok &= publishText("kolektor/deszcz/analog", value);
-    ok &= publishText("kolektor/deszcz/stan", rainDetected ? "ON" : "OFF");
+    ok &= app.publishInt(K_RAIN_PCT, rainPercent);
+    ok &= app.publishOnOff(K_RAIN, rainDetected);
   }
-  ok &= publishFloat("kolektor/aht/temp", airTemperature, ahtAvailable && isfinite(airTemperature));
-  ok &= publishFloat("kolektor/aht/humidity", airHumidity, ahtAvailable && isfinite(airHumidity));
-  ok &= publishFloat("kolektor/bmp/pressure", pressureHPa, bmpAvailable && isfinite(pressureHPa));
+  ok &= app.publishFloat(K_AIR_TEMP, airTemperature, ahtAvailable, 2);
+  ok &= app.publishFloat(K_AIR_HUM, airHumidity, ahtAvailable, 1);
+  ok &= app.publishFloat(K_PRESSURE, pressureHPa, bmpAvailable, 1);
 
-  // 5.5R (ticket #57): panel PV i zysk kolektora
-  bool pvOk = pvAvailable && pvValid && isfinite(pvCurrentMa);
-  ok &= publishFloat(STATE_PV_CURRENT_TOPIC, pvCurrentMa, pvOk, 1);
-  ok &= publishFloat(STATE_IRRADIANCE_TOPIC, (float)irradianceWm2, pvOk, 0);
-  bool dtOk = dsBeforeAvailable && dsAfterAvailable && isfinite(tempBefore) && isfinite(tempAfter);
-  ok &= publishFloat(STATE_DT_TOPIC, tempAfter - tempBefore, dtOk);
+  // panel PV i zysk kolektora (#57)
+  bool pvOk = pvAvailable && pvValid;
+  ok &= app.publishFloat(K_PV_CURRENT, pvCurrentMa, pvOk, 1);
+  ok &= app.publishInt(K_IRRADIANCE, (long)irradianceWm2, pvOk);
+  bool dtOk = dsBeforeAvailable && dsAfterAvailable;
+  ok &= app.publishFloat(K_DT, tempAfter - tempBefore, dtOk, 2);
   return ok;
 }
 
@@ -710,24 +645,20 @@ bool syncPoolStates() {
   return true;
 }
 
-// Po udanej synchronizacji: diagnostyka HA (best-effort).
+// Po udanej synchronizacji (diagnostyke HA publikuje CcApp).
 void onSessionReady() {
-  diag.publishStates(mqtt.publisher());
-  lastDiagnosticTime = millis();
   Serial.println("[MQTT] Sesja zsynchronizowana; stany pomp zachowane.");
 }
 
 // =====================================================
-// DIAGNOSTYKA (log szeregowy + cykliczna publikacja)
+// DIAGNOSTYKA - log szeregowy co 5 min (CcApp wywoluje przed publikacja diagnostyki do HA)
 // =====================================================
-void diagnostics(unsigned long now) {
-  if (now - lastDiagnosticTime < DIAGNOSTIC_INTERVAL_MS) return;
-  lastDiagnosticTime = now;
+void logDiagnostics() {
   Serial.printf("----- DIAGNOSTYKA POOL CONTROLLER %s -----\n", FW_VERSION);
   Serial.printf("Uptime: %llu s\n", (unsigned long long)(esp_timer_get_time() / 1000000ULL));
   Serial.printf("Wolny heap: %u B | minimum: %u B\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap());
   Serial.printf("Wi-Fi: %s | reconnecty: %lu\n", wifi.connected() ? "OK" : "BRAK", (unsigned long)wifi.reconnectCount());
-  Serial.printf("MQTT: %s | sesja: %s | reconnecty: %lu\n", client.connected() ? "OK" : "BRAK", mqtt.ready() ? "GOTOWA" : "NIEGOTOWA", (unsigned long)mqtt.reconnectCount());
+  Serial.printf("MQTT: %s | sesja: %s | reconnecty: %lu\n", mqtt.connected() ? "OK" : "BRAK", mqtt.ready() ? "GOTOWA" : "NIEGOTOWA", (unsigned long)mqtt.reconnectCount());
   Serial.printf("Pompa piaskowa: %s | obiegowa: %s\n", pumpSandState ? "ON" : "OFF", pumpCirculationState ? "ON" : "OFF");
   Serial.printf("Automatyka: tryb %s | stan %s | slonce %s | PV %s %.1f mA = %ld W/m2 | blokada %lu min (poziom %u) | INA219 konfig. przywrocona: %lu\n",
                 solarModeText(solar.mode()), solarStateText(solar.state()), solar.sun() ? "TAK" : "NIE",
@@ -746,7 +677,6 @@ void diagnostics(unsigned long now) {
                   (unsigned long)selfDiag.loopWindowMax(), (unsigned)ESP.getMaxAllocHeap());
   }
   Serial.println("--------------------------------------------");
-  if (mqtt.ready() && !diag.publishStates(mqtt.publisher())) Serial.println("[MQTT] Niepelna publikacja diagnostyki.");
 }
 
 // =====================================================
@@ -769,16 +699,35 @@ void setup() {
   Serial.println("========================================");
   Serial.println("[START] Stan poczatkowy: obie pompy OFF.");
 
-  // Licznik startow w tej samej przestrzeni NVS co w 4.x ("pool"/"boots") - kontynuacja liczenia.
-  CcReset::incrementBootCount("pool", "boots");
-  Serial.printf("[START] Powod resetu: %s | licznik startow: %lu\n", CcReset::reasonText(), (unsigned long)CcReset::bootCount());
+  // Konfiguracja ControllerCore (CcApp, #27). Licznik startow w tej samej przestrzeni NVS co w 4.x ("pool"/"boots").
+  CcAppConfig cfg;
+  cfg.prefix = DEVICE_PREFIX;
+  cfg.deviceName = DEVICE_NAME;
+  cfg.model = DEVICE_MODEL;
+  cfg.swVersion = FW_VERSION;
+  cfg.bootNamespace = "pool";
+  cfg.bootKey = "boots";
+  cfg.watchdogMs = WDT_TIMEOUT_MS;
+  cfg.wifi.ssid = WIFI_SSID;
+  cfg.wifi.password = WIFI_PASSWORD;
+  cfg.wifi.reconnectIntervalMs = 30000;  // proba co 30 s
+  cfg.wifi.fullRestartEvery = 5;         // co 5. proba pelny restart radia
+  cfg.ota.hostname = OTA_HOSTNAME;
+  cfg.ota.password = OTA_PASSWORD;
+  cfg.ota.placeholderPassword = "ZMIEN_HASLO_OTA";
+  cfg.selfDiag.weakRssiDbm = SELFDIAG_WEAK_RSSI_DBM;
+  cfg.mqtt.server = MQTT_SERVER;
+  cfg.mqtt.port = MQTT_PORT;
+  cfg.mqtt.clientId = MQTT_CLIENT_ID;
+  cfg.mqtt.user = MQTT_USER;
+  cfg.mqtt.password = MQTT_PASSWORD;
+
+  app.beginBoot(cfg);   // licznik startow (log z powodem resetu) i watchdog
   rtc.begin(MAX_UNEXPECTED_RESETS, STABLE_RUN_MS);  // przed pierwszym setValue()
   restorePumpsAfterReset();
   // Automatyka po resecie: tryb auto; pompa przywrocona ON = przeplukanie i dT, OFF = czekanie na slonce.
   solar.begin(solarParams(), pumpCirculationState, millis());
   Serial.printf("[AUTO] Start automatyki: %s\n", solarStateText(solar.state()));
-
-  ccWatchdog.begin(WDT_TIMEOUT_MS);
 
   analogReadResolution(12);
   pinMode(RAIN_DIGITAL, INPUT);
@@ -816,45 +765,20 @@ void setup() {
   pvAvailable = ina219Begin();
   Serial.printf("[INA219] Panel PV: %s\n", pvAvailable ? "OK" : "BRAK (automatyka nie wystartuje od slonca)");
 
-  // Moduly ControllerCore
-  CcWifiConfig wifiConfig;
-  wifiConfig.ssid = WIFI_SSID;
-  wifiConfig.password = WIFI_PASSWORD;
-  wifiConfig.reconnectIntervalMs = 30000;  // proba co 30 s
-  wifiConfig.fullRestartEvery = 5;         // co 5. proba pelny restart radia
-  wifi.begin(wifiConfig);
-
-  CcOtaConfig otaConfig;
-  otaConfig.hostname = OTA_HOSTNAME;
-  otaConfig.password = OTA_PASSWORD;
-  otaConfig.placeholderPassword = "ZMIEN_HASLO_OTA";
-  ota.begin(otaConfig);
-
-  CcSelfDiagConfig selfDiagConfig;
-  selfDiagConfig.weakRssiDbm = SELFDIAG_WEAK_RSSI_DBM;
-  selfDiag.begin(selfDiagConfig);
-
+  // Moduly ControllerCore: Wi-Fi, OTA, self-diagnostyka, diagnostyka, discovery, sesja MQTT, konsola.
+  app.begin(cfg);
   setupDiagnostics();
-
-  CcMqttConfig mqttConfig;
-  mqttConfig.server = MQTT_SERVER;
-  mqttConfig.port = MQTT_PORT;
-  mqttConfig.clientId = MQTT_CLIENT_ID;
-  mqttConfig.user = MQTT_USER;
-  mqttConfig.password = MQTT_PASSWORD;
-  mqttConfig.availabilityTopic = AVAILABILITY_TOPIC;
-  mqtt.begin(mqttConfig);
-  mqtt.addCommandTopic(CMD_SAND_TOPIC);   // indeks 0 = pompa piaskowa
-  mqtt.addCommandTopic(CMD_MODE_TOPIC, CcCmdKind::Text);   // indeks 1 = tryb pompy obiegowej (5.5R: bez tematu ON/OFF obiegowej)
+  cmdSand = app.addCommand(K_SAND);                     // basen/pompa_piaskowa/set (ON/OFF)
+  cmdMode = app.addCommand(K_MODE, CcCmdKind::Text);    // basen/tryb_obiegowej/set (auto / reczne ON / reczne OFF)
   mqtt.onParse(parsePumpCommand);
   mqtt.onExecute(executePumpCommand);
   mqtt.onExecuteText(executeModeCommand);
   mqtt.onSync(syncPoolStates);
-  mqtt.onDiscovery(publishDiscovery);
-  mqtt.onSessionReady(onSessionReady);
+  app.onDiscovery(publishDiscovery);
+  app.onSessionReady(onSessionReady);
+  app.onDiagnosticsLog(logDiagnostics);
 
   lastSensorCycle = millis() - SENSOR_INTERVAL_MS; // pierwszy pomiar bez czekania 15 s
-  lastDiagnosticTime = millis();
   Serial.println("[START] Inicjalizacja zakonczona.");
 }
 
@@ -862,22 +786,14 @@ void setup() {
 // LOOP – zadania cykliczne, bez zaleznosci pomiarow od MQTT
 // =====================================================
 void loop() {
-  selfDiag.beginLoop();
-  unsigned long now = millis();
-
-  wifi.loop(now);
-  ota.loop();
-
-  // Polaczenie, synchronizacja, discovery i kolejka polecen (maks. 1 polecenie na obieg, FIFO) w CcMqttSession.
-  mqtt.loop(now, wifi.connected());
+  // Self-diagnostyka, Wi-Fi, OTA, sesja MQTT (polaczenie, synchronizacja, discovery, kolejka polecen) i konsola.
+  app.loopBegin();
 
   processSensorMeasurements(millis()); // zawsze, rowniez bez Wi-Fi/MQTT
   updateSolar(millis());               // automatyka pompy obiegowej, tez bez Wi-Fi/MQTT
-  diagnostics(millis());
   rtc.loop();                          // po 10 min stabilnej pracy zeruje licznik awarii
-  selfDiag.reportRssi(millis(), wifi.rssi(), wifi.connected());
-  selfDiag.endLoop(ota.spentMs());     // aktualizacja OTA nie jest "wolna petla"
-  ccServiceProblemFlag(diag, selfDiag, mqtt.publisher(), mqtt.ready());
-  ccWatchdog.feed();
+
+  // Diagnostyka co 5 min, RSSI, koniec pomiaru petli (bez OTA), "Problem sterownika", watchdog.
+  app.loopEnd();
   delay(5);
 }
