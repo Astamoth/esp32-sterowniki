@@ -329,7 +329,7 @@ static void testMisc() {
   CHECK(strcmp(CcReset::reasonText(ESP_RST_BROWNOUT), "BROWNOUT") == 0);
   CHECK(CcReset::isUnexpected(ESP_RST_PWR_GLITCH) && CcReset::isUnexpected(ESP_RST_CPU_LOCKUP));
   CHECK(!CcReset::isUnexpected(ESP_RST_USB) && !CcReset::isRestorable(ESP_RST_USB) && !CcReset::isUnexpected(ESP_RST_POWERON));
-  CHECK(strcmp(CC_VERSION, "1.5.0") == 0);
+  CHECK(strcmp(CC_VERSION, "1.6.0") == 0);
   ccSerialBegin(115200);
   CHECK(Serial.g_txTimeout == 0);
 }

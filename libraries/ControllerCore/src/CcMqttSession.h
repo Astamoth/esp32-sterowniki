@@ -23,7 +23,12 @@
 
 // 1.2.0: rodzaj polecenia na danym temacie. Bool = jak dotad (onParse + onExecute).
 // Number = liczba zmiennoprzecinkowa (kropka dziesietna), Text = krotki tekst bez znakow sterujacych.
-enum class CcCmdKind : uint8_t { Bool = 0, Number = 1, Text = 2 };
+// 1.6.0 (#63): Line = linia konsoli (do CC_MQTT_LINE_MAX - 1 znakow), przekazywana od razu do onLine() bez kolejki.
+enum class CcCmdKind : uint8_t { Bool = 0, Number = 1, Text = 2, Line = 3 };
+
+#ifndef CC_MQTT_LINE_MAX
+#define CC_MQTT_LINE_MAX 64            // 1.6.0: maks. dlugosc linii konsoli (z zerem konczacym)
+#endif
 
 struct CcMqttConfig {
   const char* server = "";
@@ -54,6 +59,7 @@ class CcMqttSession {
   using ExecuteNumberFn = std::function<void(uint8_t index, float value)>;   // 1.2.0
   using ExecuteTextFn = std::function<void(uint8_t index, const char* text)>; // 1.2.0
   using ExternalFn = std::function<void(uint8_t index, const uint8_t* payload, unsigned int length)>;   // 1.3.0
+  using LineFn = std::function<void(uint8_t index, const char* line)>;   // 1.6.0
   using BoolFn = std::function<bool()>;
   using VoidFn = std::function<void()>;
 
@@ -73,6 +79,9 @@ class CcMqttSession {
   void onExecute(ExecuteFn fn) { _execute = fn; }  // wywolywane maks. raz na obieg loop(), tylko gdy sesja gotowa
   void onExecuteNumber(ExecuteNumberFn fn) { _executeNumber = fn; }   // polecenia Number (poprawnie sparsowana, skonczona liczba)
   void onExecuteText(ExecuteTextFn fn) { _executeText = fn; }         // polecenia Text
+  // 1.6.0 (#63): polecenia Line (konsola). Wywolywane w callbacku klienta MQTT, tylko przy gotowej sesji; odbiorca kopiuje
+  // linie i wykonuje ja poza callbackiem (CcConsole). Pusta, za dluga albo ze znakami sterujacymi = odrzucona (dropped).
+  void onLine(LineFn fn) { _line = fn; }
   void onSync(BoolFn fn) { _sync = fn; }           // opublikuj aktualne stany; false = synchronizacja nieudana (ponowienie)
   void onDiscovery(BoolFn fn) { _discovery = fn; } // opublikuj discovery; false = ponowienie co discoveryRetryMs
   void onSessionReady(VoidFn fn) { _ready = fn; }
@@ -95,6 +104,13 @@ class CcMqttSession {
   void clearQueue();
 
   bool publish(const char* topic, const char* payload, bool retain = true);  // z logiem bledu
+
+  // 1.6.0 (#63): jeden sposob publikacji stanow we wszystkich sterownikach (retained, log bledu w publish()).
+  // Brak wartosci = "None" (stan nieznany w HA, bez ostrzezenia przy encji liczbowej).
+  bool publishNone(const char* topic) { return publish(topic, "None", true); }
+  bool publishFloat(const char* topic, float value, bool valid = true, uint8_t decimals = 1);   // valid=false lub nie-liczba = None
+  bool publishInt(const char* topic, long value, bool valid = true);
+  bool publishOnOff(const char* topic, bool on) { return publish(topic, on ? "ON" : "OFF", true); }
   CcPublishFn publisher();                                                    // dla CcDiagnostics / CcHaDiscovery
 
   // Pomocnicze dla hookow onParse()
@@ -128,6 +144,7 @@ class CcMqttSession {
   char _extTopics[CC_MQTT_MAX_EXTERNAL_TOPICS][CC_MQTT_MAX_TOPIC_LEN];
   uint8_t _extCount = 0;
   ExternalFn _external;
+  LineFn _line;
   Command _queue[CC_MQTT_QUEUE_SIZE];
   uint8_t _head = 0, _tail = 0, _count = 0;
 

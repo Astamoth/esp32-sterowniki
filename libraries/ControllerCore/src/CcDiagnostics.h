@@ -21,6 +21,43 @@ struct CcDeviceInfo {
   const char* manufacturer = "DIY";
   const char* model = "ESP32";
   const char* swVersion = "1.0.0";
+  // 1.6.0 (#63): wspolny schemat. Gdy ustawione, discovery idzie na <discoveryPrefix>/<typ>/<nodeId>/<key>/config
+  // (encje diagnostyczne i encje z kluczem CcHaEntity::key). nullptr = jak w 1.5 (<objectPrefix>_<key>).
+  const char* nodeId = nullptr;
+};
+
+// 1.6.0 (#63): urzadzenie wg wspolnego schematu tematow. Z prefiksu (np. "basen", "co", "nawadnianie") wylicza:
+//   stan <prefiks>/<klucz>, polecenie <prefiks>/<klucz>/set, diagnostyka <prefiks>/diagnostics/<klucz>,
+//   dostepnosc <prefiks>/status, unique_id esp32_<prefiks>_<klucz>, identyfikator urzadzenia esp32_<prefiks>,
+//   discovery <discoveryPrefix>/<typ>/<prefiks>/<klucz>/config.
+// info() wskazuje na bufory tego obiektu: obiekt musi zyc do konca programu (zwykle globalny) i nie jest kopiowany.
+#ifndef CC_PREFIX_MAX
+#define CC_PREFIX_MAX 24
+#endif
+#ifndef CC_KEY_MAX
+#define CC_KEY_MAX 32
+#endif
+class CcDevice {
+ public:
+  CcDevice() = default;
+  CcDevice(const CcDevice&) = delete;
+  CcDevice& operator=(const CcDevice&) = delete;
+
+  // Ciagi name/model/swVersion/manufacturer musza miec trwala zywotnosc (literaly). Zwraca false, gdy prefiks jest pusty,
+  // za dlugi albo ma znaki spoza [a-z0-9_].
+  bool begin(const char* prefix, const char* name, const char* model, const char* swVersion, const char* manufacturer = "DIY");
+  const CcDeviceInfo& info() const { return _info; }
+  const char* prefix() const { return _prefix; }
+  bool stateTopic(const char* key, char* out, size_t size) const;     // <prefiks>/<klucz>
+  bool commandTopic(const char* key, char* out, size_t size) const;   // <prefiks>/<klucz>/set
+  bool uniqueId(const char* key, char* out, size_t size) const;       // esp32_<prefiks>_<klucz>
+  static bool validKey(const char* key);                               // [a-z0-9_], 1..CC_KEY_MAX-1 znakow
+
+ private:
+  char _prefix[CC_PREFIX_MAX] = "device";
+  char _unique[CC_PREFIX_MAX + 8] = "esp32_device";
+  char _avail[CC_PREFIX_MAX + 8] = "device/status";
+  CcDeviceInfo _info;
 };
 
 // Lancuchy w CcEntry musza miec trwala zywotnosc (literaly).
@@ -42,6 +79,9 @@ class CcDiagnostics {
   void begin(const CcDeviceInfo& info);
   bool add(const CcEntry& entry);
   size_t count() const { return _count; }
+  const CcEntry* entry(size_t i) const { return i < _count ? &_entries[i] : nullptr; }   // 1.6.0
+  const CcEntry* find(const char* key) const;                                             // 1.6.0
+  const CcDeviceInfo& info() const { return _info; }                                       // 1.6.0
 
   bool publishDiscovery(const CcPublishFn& publish);          // retained config dla wszystkich encji
   bool publishStates(const CcPublishFn& publish);             // retained stany wszystkich encji

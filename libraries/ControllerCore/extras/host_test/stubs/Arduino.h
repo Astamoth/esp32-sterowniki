@@ -33,6 +33,10 @@ struct SerialClass {
   void begin(unsigned long) {}
   explicit operator bool() const { return true; }
   void setTxTimeoutMs(uint32_t ms) { g_txTimeout = (int)ms; }
+  const char* input = nullptr;   // 1.6.0: dane "wpisane" w Serial Monitor (testy konsoli)
+  size_t inputPos = 0;
+  int available() { return (input && input[inputPos]) ? (int)strlen(input + inputPos) : 0; }
+  int read() { return (input && input[inputPos]) ? (unsigned char)input[inputPos++] : -1; }
   int printf(const char* fmt, ...) __attribute__((format(printf, 2, 3))) {
     va_list a; va_start(a, fmt); int n = vprintf(fmt, a); va_end(a); return n;
   }
