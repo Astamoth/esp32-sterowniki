@@ -22,7 +22,7 @@
 //  - POWERON / reset przyciskiem EN: pompy OFF.
 //  - WDT / PANIC / BROWNOUT / SOFTWARE (np. OTA): powrot do ostatniego stanu (pamiec RTC).
 //  - 3 awaryjne restarty bez 10 min stabilnej pracy: pompy OFF.
-// Tematy MQTT, unique_id i encje HA z 5.0R bez zmian, poza przelacznikiem "Pompa Obiegowa" (5.5R: usuniety). Nowe encje z prefiksem kolektor_.
+// Tematy MQTT, unique_id i encje HA z 5.0R bez zmian, poza przelacznikiem "Pompa Obiegowa" (5.5R: usuniety). Nowe encje z prefiksem esp32_kolektor_ (jak diagnostyka).
 // Zmiana wzgledem 5.0R: kolejka polecen ma 12 miejsc (bylo 8).
 // 5.5R (ticket #13): DS18B20 przez CcDs18b20 z ControllerCore (biblioteki OneWire i DallasTemperature nie sa juz potrzebne);
 // pojedynczy blad odczytu nie kasuje temperatury (do 2 kolejnych bledow zostaje ostatnia wartosc).
@@ -388,7 +388,7 @@ void setupDiagnostics() {
 // =====================================================
 // Wspolna podstawa encji: homeassistant/<component>/kolektor/<objectId>/config. Pola dodatkowe (klasa, jednostka,
 // ikona, precyzja, opcje) ustawia sie w miejscu uzycia. Encje z 5.0R maja unique_id rowny objectId (bez zmian),
-// encje od 5.5R maja unique_id z prefiksem "kolektor_".
+// encje od 5.5R maja unique_id z prefiksem "esp32_kolektor_" (jak encje diagnostyczne biblioteki).
 CcHaEntity kolektorEntity(const char* component, const char* objectId, const char* uniqueId,
                           const char* name, const char* stateTopic) {
   CcHaEntity e;
@@ -438,31 +438,31 @@ bool publishDiscovery() {
   ok &= publishEntity(kolektorMeasurement("bmp_pressure", "bmp_pressure", "Cisnienie atmosferyczne", "kolektor/bmp/pressure", "pressure", "hPa"));
 
   // ---- 5.5R (ticket #57): panel PV i automatyka pompy obiegowej ----
-  e = kolektorMeasurement("naslonecznienie", "kolektor_naslonecznienie", "Naslonecznienie", STATE_IRRADIANCE_TOPIC, "irradiance", "W/m²");
+  e = kolektorMeasurement("naslonecznienie", "esp32_kolektor_naslonecznienie", "Naslonecznienie", STATE_IRRADIANCE_TOPIC, "irradiance", "W/m²");
   e.precision = 0;
   ok &= publishEntity(e);
 
-  e = kolektorMeasurement("pv_prad", "kolektor_pv_prad", "Prad panelu PV", STATE_PV_CURRENT_TOPIC, "current", "mA");
+  e = kolektorMeasurement("pv_prad", "esp32_kolektor_pv_prad", "Prad panelu PV", STATE_PV_CURRENT_TOPIC, "current", "mA");
   e.precision = 1;
   ok &= publishEntity(e);
 
-  e = kolektorMeasurement("zysk_dt", "kolektor_zysk_dt", "Zysk kolektora dT", STATE_DT_TOPIC, nullptr, "K");
+  e = kolektorMeasurement("zysk_dt", "esp32_kolektor_zysk_dt", "Zysk kolektora dT", STATE_DT_TOPIC, nullptr, "K");
   e.precision = 1; e.icon = "mdi:thermometer-lines";
   ok &= publishEntity(e);
 
   // Stan automatyki; z niego wynika tez, czy pompa pracuje (PRZEPLUKANIE / PRACA / RECZNIE_ON).
-  e = kolektorEntity("sensor", "automatyka_stan", "kolektor_automatyka_stan", "Stan automatyki pompy obiegowej", STATE_SOLAR_TOPIC);
+  e = kolektorEntity("sensor", "automatyka_stan", "esp32_kolektor_automatyka_stan", "Stan automatyki pompy obiegowej", STATE_SOLAR_TOPIC);
   e.icon = "mdi:state-machine";
   ok &= publishEntity(e);
 
-  e = kolektorEntity("sensor", "automatyka_blokada", "kolektor_automatyka_blokada", "Blokada startu pompy obiegowej", STATE_LOCKOUT_TOPIC);
+  e = kolektorEntity("sensor", "automatyka_blokada", "esp32_kolektor_automatyka_blokada", "Blokada startu pompy obiegowej", STATE_LOCKOUT_TOPIC);
   e.unit = "min"; e.icon = "mdi:timer-lock-outline";
   ok &= publishEntity(e);
 
   // Tryb pracy (select, ControllerCore 1.5.0): opcje = teksty solarModeText(), polecenie tekstowe na CMD_MODE_TOPIC.
   static const char* const MODE_OPTIONS[] = {
     solarModeText(SolarMode::Auto), solarModeText(SolarMode::ManualOn), solarModeText(SolarMode::ManualOff) };
-  e = kolektorEntity("select", "tryb_obiegowej", "kolektor_tryb_obiegowej", "Tryb pompy obiegowej", STATE_MODE_TOPIC);
+  e = kolektorEntity("select", "tryb_obiegowej", "esp32_kolektor_tryb_obiegowej", "Tryb pompy obiegowej", STATE_MODE_TOPIC);
   e.commandTopic = CMD_MODE_TOPIC; e.icon = "mdi:pump";
   e.options = MODE_OPTIONS; e.optionCount = 3;
   ok &= publishEntity(e);
@@ -627,7 +627,7 @@ void startSensorCycle(unsigned long now) {
 }
 
 bool publishFloat(const char* topic, float value, bool valid, uint8_t decimals = 2) {
-  if (!valid || !isfinite(value)) return publishText(topic, "unknown");
+  if (!valid || !isfinite(value)) return publishText(topic, "None");   // "None" = stan nieznany w HA (tekst "unknown" daje ostrzezenie przy encji liczbowej)
   char payload[24];
   snprintf(payload, sizeof(payload), "%.*f", (int)decimals, value);
   return publishText(topic, payload);
@@ -657,7 +657,7 @@ bool publishCurrentSensorStates() {
 }
 
 // DS18B20 (CcDs18b20, ticket #13): konwersja co SENSOR_INTERVAL_MS, odczyt po DS_CONVERSION_WAIT_MS z kontrola CRC.
-// Do DS_FAIL_LIMIT - 1 kolejnych bledow zostaje ostatnia wazna wartosc; potem czujnik niedostepny ("unknown").
+// Do DS_FAIL_LIMIT - 1 kolejnych bledow zostaje ostatnia wazna wartosc; potem czujnik niedostepny ("None" w HA).
 void updateWaterSensor(int8_t idx, const char* label, float& temp, bool& available) {
   available = idx >= 0 && waterSensors.valid(idx);
   temp = available ? waterSensors.value(idx) : NAN;
