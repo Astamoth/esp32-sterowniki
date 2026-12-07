@@ -23,6 +23,10 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -I firmware/esp32_pool_controller tests/pool_solar_logic/test_PoolSolarLogic.cpp -o /tmp/pool_solar_test
           /tmp/pool_solar_test
+      - name: Test logiki pomiaru poziomu szamba
+        run: |
+          g++ -std=c++17 -Wall -Wextra -I firmware/esp32_szambo_controller tests/szambo_level/test_SzamboLevel.cpp -o /tmp/szambo_level_test
+          /tmp/szambo_level_test
       - name: Przebieg szkicow na komputerze (atrapy; schemat tematow i encji)
         run: bash tests/sketch_host/run.sh
       - name: Budowanie paczek ZIP

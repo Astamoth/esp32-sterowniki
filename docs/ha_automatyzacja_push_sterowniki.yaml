@@ -1,13 +1,14 @@
 alias: Sterowniki - powiadomienia push
 description: >-
   Push przy "Problem sterownika" oraz po 10 minutach braku łączności (basen,
-  nawadnianie, pompa CO)
+  nawadnianie, pompa CO, szambo)
 triggers:
   - id: problem_on
     entity_id:
       - binary_sensor.sterownik_basenu_problem_sterownika
       - binary_sensor.sterownik_nawadniania_problem_sterownika
       - binary_sensor.sterownik_pompy_co_problem_sterownika
+      - binary_sensor.sterownik_szamba_problem_sterownika
     to: 'on'
     trigger: state
   - id: offline
@@ -15,6 +16,7 @@ triggers:
       - binary_sensor.sterownik_basenu_problem_sterownika
       - binary_sensor.sterownik_nawadniania_problem_sterownika
       - binary_sensor.sterownik_pompy_co_problem_sterownika
+      - binary_sensor.sterownik_szamba_problem_sterownika
     to: unavailable
     for: '00:10:00'
     trigger: state
@@ -23,6 +25,7 @@ triggers:
       - binary_sensor.sterownik_basenu_problem_sterownika
       - binary_sensor.sterownik_nawadniania_problem_sterownika
       - binary_sensor.sterownik_pompy_co_problem_sterownika
+      - binary_sensor.sterownik_szamba_problem_sterownika
     from: unavailable
     to:
       - 'on'
@@ -62,7 +65,8 @@ actions:
                 'fragmentacja pamięci', 'HEAP_LEAK': 'podejrzenie wycieku
                 pamięci', 'SLOW_LOOP': 'zbyt długa pętla (ryzyko restartu)',
                 'WEAK_WIFI': 'słaby sygnał Wi-Fi', 'SENSOR_FAIL': 'awaria
-                czujnika temperatury', 'OVERHEAT': 'przegrzanie (alarm 80 °C)'}
+                czujnika temperatury', 'OVERHEAT': 'przegrzanie (alarm 80 °C)',
+                'LEVEL_FAIL': 'awaria czujnika poziomu szamba'}
                 %} {% set out = namespace(items=[]) %} {% for r in
                 reason_raw.split(',') if r and r not in ['OK', 'unknown',
                 'unavailable'] %}{% set out.items = out.items + [m.get(r, r)]
