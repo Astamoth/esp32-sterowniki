@@ -39,7 +39,10 @@ Paczki ZIP do instalacji ręcznej: `tools/build_zips.sh` (wynik w `dist/`, poza 
 
 ## Zasady pracy (żeby nie nadpisywać swojej pracy)
 
-- `main` = wersja sprawdzona na sprzęcie. Zmiany robimy na gałęziach (`co-ekran`, `basen-progi`, …) i zgłaszamy jako pull request.
+To README jest źródłem zasad dla repozytorium. Instrukcje projektu w Claude są ich skrótem i odsyłają tutaj; przy
+rozbieżności obowiązuje README, a rozbieżność poprawiamy w obu miejscach.
+
+- `main` = wersja sprawdzona na sprzęcie. Zmiany trafiają do `main` tylko pull requestem z gałęzi wydania (niżej). Scala tylko właściciel repozytorium. Ochrona `main` w ustawieniach GitHuba (wymagany PR i zielone CI) jest po stronie właściciela; w prywatnym repozytorium na planie Free GitHub jej nie egzekwuje, więc obowiązuje sama zasada.
 - Zmiany robione w Arduino IDE zapisuj commitem (GitHub Desktop albo VS Code) i wypychaj na gałąź, zanim poprosisz o dalszą pracę nad tym samym plikiem.
 - Przed pracą nad plikiem pobierz najnowszą wersję (`git pull`).
 - Każdy pull request uruchamia testy biblioteki i logiki pompy (GitHub Actions, `.github/workflows/tests.yml`).
@@ -52,10 +55,27 @@ Paczki ZIP do instalacji ręcznej: `tools/build_zips.sh` (wynik w `dist/`, poza 
 - **Zmiana tematów MQTT lub `unique_id`** = w tej samej paczce wpis w instrukcji migracji (`docs/migracja_*.md`: mapowanie i sprzątanie HA) i aktualizacja automatyzacji HA. Stare urządzenie usuwamy w HA **przed** wgraniem (czyste ID encji bez `_2`).
 - **Czynności serwisowe przez konsolę**, nie przez kod jednorazowy przy starcie (np. usuwanie encji, zerowanie liczników). Polecenia nieodwracalne wymagają słowa `tak`.
 
+## Przegląd zmian i architektura
+
+- **Przegląd przed PR do `main`:** zanim gałąź wydania pójdzie pull requestem do `main`, cały jej diff względem `main` przechodzi osobny przegląd, robiony nie przez autora kodu (osobna sesja lub osoba). Uwagi dzielimy na **blokujące** (bezpieczeństwo, błąd) i **do poprawy** (styl, duplikacja). Poprawki wchodzą na gałąź wydania, a opis PR zawiera listę uwag i co z każdą zrobiono. Ostatnim recenzentem jest właściciel repozytorium: scala po teście na sprzęcie.
+- **Checklista przeglądu:**
+  1. *Przejrzystość:* jedna odpowiedzialność na funkcję i klasę, nazwy mówiące, logika decyzyjna oddzielona od sprzętu i testowalna na komputerze, brak magicznych liczb poza stałymi na górze szkicu.
+  2. *Spójność:* szkielet `CcApp`, encje tylko z klucza przez `CcHaDiscovery` / `CcMqttSession`, te same konwencje nazw, komentarzy i obsługi błędów we wszystkich sterownikach.
+  3. *Rozwijalność:* wspólny kod w ControllerCore, w szkicu tylko to, co specyficzne dla urządzenia. Zmiana publicznego API biblioteki ma wpis w `CHANGELOG.md` i sprawdzenie wpływu na pozostałe szkice (`tests/sketch_host`).
+  4. *Granice warstw:* ekran, dioda i Home Assistant nie wpływają na sterowanie; stan po resecie bezpieczny.
+  5. *Zakres:* diff robi to, co opisano w ticketach paczki, i nic więcej.
+- **Patrzymy na całość:** przed zmianą lub dodaniem funkcji w firmware sprawdzamy pozostałe sterowniki i ControllerCore: czy to już nie istnieje i czy nie nadaje się do uspójnienia lub przeniesienia do biblioteki. Wynik zapisujemy w tickecie przed kodowaniem. Przeniesienie do biblioteki to osobny, duży ticket do zatwierdzenia; do tego czasu zmiana zostaje w szkicu z adnotacją w tickecie.
+- **Refaktor nie jest celem samym w sobie.** Domyślnie go nie robimy. Najpierw opisujemy implikacje (ryzyko, wpływ na inne sterowniki, koszt testu na sprzęcie) i konkretną korzyść (np. nowy sterownik bez kopiowania kodu, prostsze testy, mniej miejsc do zmiany). Refaktor ma komentarz w tickecie (co, dlaczego, co ma się nie zmienić) albo osobny ticket, zapisany przed kodowaniem, i osobny commit z numerem ticketu. Refaktor nie zmienia zachowania: dowodzą tego testy na komputerze, a czego nie da się tak sprawdzić, wymaga testu na sprzęcie.
+- **Duże zmiany zatwierdza właściciel w tickecie przed kodowaniem:** struktura biblioteki, logika sterowania, publiczne API, wszystko, co dotyka pompy lub zaworów. Mały, bezpieczny porządek (nazwa, stała, duplikat) w zakresie ticketu można zrobić od razu, jeśli potwierdzają go testy na komputerze.
+
 ## Zasady techniczne (szkice na ControllerCore)
 
 - **Wspólny schemat tematów:** encje tylko z klucza (`CcHaDiscovery::entity/measurement`, `app.publishEntity`, `app.publish*`): stan `<prefiks>/<klucz>`, polecenie `<prefiks>/<klucz>/set`, diagnostyka `<prefiks>/diagnostics/<klucz>`, `unique_id` `esp32_<prefiks>_<klucz>`. Klucze ASCII po polsku, nazwy encji z polskimi znakami, bez `default_entity_id`. Brak wartości = `None`.
 - **Szkielet sterownika na `CcApp`:** stan bezpieczny wyjść → Serial → `app.beginBoot(cfg)` → rzeczy szkicu przed siecią → `app.begin(cfg)` → `app.addCommand(...)` i hooki → w `loop()`: `app.loopBegin()` … logika … `app.loopEnd()`. Każdy sterownik ma własny prefiks. Indeksy poleceń tylko z `addCommand()`, nigdy wpisane liczby.
+- **Sterowanie jest niezależne od warstw pokazujących:** ekran i dioda nie wpływają na pompy ani zawory. Po zimnym starcie pompy są wyłączone, a zawory zamknięte. Wyjątek: basen po resecie awaryjnym (WDT, PANIC, BROWNOUT, restart programowy np. po OTA) przywraca ostatni stan pomp z pamięci RTC, z ochroną przed pętlą restartów.
+- **Stałe na górze szkicu:** nowe progi, czasy i piny jako nazwane stałe, nie liczby w kodzie.
+- **Komentarze w kodzie bez polskich znaków (ASCII).** Czcionki GFX nie mają polskich znaków: akcenty na ekranie rysujemy ręcznie.
+- **Zmiana zachowania biblioteki** ma wpis w `libraries/ControllerCore/CHANGELOG.md`. Wzorzec `extras/host_test/golden_trace.txt` odświeżamy tylko świadomie (`UPDATE_GOLDEN=1`), z opisem powodu w CHANGELOG.
 - **Czas w pętli:** `now` z `loopBegin()` jest sprzed wykonania poleceń MQTT. Do porównań z chwilą ustawioną przez polecenie (otwarcie zaworu, start pompy) używaj `millis()`; inaczej różnica bez znaku przekręca się (błąd limitu 30 min w nawadnianiu 3.6R, złapany przez `tests/sketch_host`).
 
 ## Testy
@@ -64,4 +84,5 @@ Paczki ZIP do instalacji ręcznej: `tools/build_zips.sh` (wynik w `dist/`, poza 
 bash libraries/ControllerCore/extras/host_test/run.sh
 g++ -std=c++17 -I firmware/esp32_co_controller tests/co_pump_logic/test_CoPumpLogic.cpp -o /tmp/t && /tmp/t
 g++ -std=c++17 -I firmware/esp32_pool_controller tests/pool_solar_logic/test_PoolSolarLogic.cpp -o /tmp/t && /tmp/t
+bash tests/sketch_host/run.sh
 ```
