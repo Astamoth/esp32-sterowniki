@@ -1,6 +1,72 @@
 # esp32-sterowniki
 
-Sterowniki ESP32 (Wi-Fi, MQTT, Home Assistant) i wspólna biblioteka **ControllerCore**.
+Rodzina sterowników ESP32 do domu i ogrodu, zintegrowanych z **Home Assistant** przez **MQTT** i zbudowanych na wspólnej
+bibliotece niezawodności **ControllerCore**. Projekt prowadzę jednoosobowo: wymagania, decyzje, przegląd zmian, testy na
+sprzęcie i wydania są moje, a kod powstaje we współpracy z AI (Claude).
+
+> **EN:** A family of ESP32 controllers (garden irrigation, pool with solar collector, central-heating pump, septic tank
+> level) integrated with Home Assistant over MQTT and built on a shared reliability library. I own the requirements,
+> design decisions, code review, hardware testing and releases; the code is written together with AI (Claude).
+> Documentation is in Polish.
+
+## Co robią sterowniki
+
+| Sterownik | Zadanie | Najważniejsze cechy |
+|---|---|---|
+| **Nawadnianie** (ESP32-WROOM-32U) | 10 zaworów 24 V AC | blokada break-before-make, limit pracy zaworu 30 min, awaryjne zamknięcie po 5 min bez łączności, po resecie wszystkie zawory zamknięte |
+| **Basen i kolektor słoneczny** (ESP32-WROOM-32U) | pompy basenu i kolektora | automatyka pompy obiegowej od nasłonecznienia (panel PV + INA219) i różnicy temperatur na kolektorze, tryby auto / ręczny, po awaryjnym restarcie powrót do ostatniego stanu pomp |
+| **Pompa CO** (nanoESP32-C6, ekran) | pompa obiegowa kuchni kaflowej z płaszczem wodnym | autonomiczna logika z priorytetami (awaria czujnika = pompa pracuje), ochrona pompy przed zakleszczeniem, ekran z odczytami pobieranymi przez MQTT ze sterownika basenu |
+| **Poziom szamba** | pomiar poziomu | filtrowanie odczytów i alarm awarii pomiaru; w testach na gałęzi `wydanie/szambo-1.0` |
+
+## Zasady projektowe
+
+- **Bezpieczeństwo przed wygodą:** sterowanie działa lokalnie, także bez Wi-Fi, MQTT i Home Assistant; po resecie sterownik
+  przechodzi w stan bezpieczny.
+- **Niezawodność:** watchdog, nieblokujące łączenie z Wi-Fi i brokerem, autodiagnostyka (pamięć, czas pętli, słaby sygnał)
+  z flagą „Problem sterownika” i powiadomieniem push w Home Assistant.
+- **Jedna biblioteka dla wszystkich:** wspólny schemat tematów MQTT, automatyczne wykrywanie encji w Home Assistant,
+  aktualizacje przez sieć (OTA) z hasłem, konsola poleceń przez port szeregowy i MQTT.
+- **Hasła nigdy w repozytorium:** dane dostępowe są w osobnej bibliotece na komputerze, w repozytorium jest pusty szablon.
+
+## Architektura
+
+```mermaid
+flowchart LR
+    CC[["ControllerCore<br/>watchdog · Wi-Fi · OTA · MQTT<br/>discovery HA · diagnostyka"]]
+    N[Nawadnianie]
+    B[Basen i kolektor]
+    C[Pompa CO + ekran]
+    S[Szambo]
+    M[(Broker MQTT)]
+    HA[Home Assistant]
+    CC -.- N
+    CC -.- B
+    CC -.- C
+    CC -.- S
+    N <--> M
+    B <--> M
+    C <--> M
+    S <--> M
+    M <--> HA
+```
+
+## Jak pracuję
+
+- **Wymagania przed kodem.** Każda zmiana ma ticket w GitHub Issues z celem, zakresem i kryterium zamknięcia. Większe
+  sterowniki mają specyfikację z zapisanymi decyzjami, np. [`docs/SPEC_sterownik_pompy_CO.md`](docs/SPEC_sterownik_pompy_CO.md).
+- **Gałęzie wydań i pull requesty.** `main` to zawsze wersja sprawdzona na sprzęcie.
+- **CI w GitHub Actions.** Testy biblioteki i logiki sterowania na komputerze, z atrapami sprzętu, oraz przebieg całych
+  szkiców ze sprawdzeniem tematów MQTT i encji Home Assistant.
+- **Wersjonowanie.** Wersja jest w kodzie, tag powstaje automatycznie po scaleniu, biblioteka ma
+  [CHANGELOG](libraries/ControllerCore/CHANGELOG.md).
+- **Praca z AI.** Kod pisze Claude. Ja ustalam wymagania, podejmuję decyzje projektowe, przeglądam zmiany, testuję na
+  sprzęcie i decyduję o wydaniu.
+
+---
+
+# Dokumentacja techniczna
+
+## Struktura repozytorium
 
 | Folder | Zawartość | Wersja |
 |---|---|---|
