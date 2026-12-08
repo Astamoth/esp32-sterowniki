@@ -64,6 +64,15 @@ rozbieżności obowiązuje README, a rozbieżność poprawiamy w obu miejscach.
   3. *Rozwijalność:* wspólny kod w ControllerCore, w szkicu tylko to, co specyficzne dla urządzenia. Zmiana publicznego API biblioteki ma wpis w `CHANGELOG.md` i sprawdzenie wpływu na pozostałe szkice (`tests/sketch_host`).
   4. *Granice warstw:* ekran, dioda i Home Assistant nie wpływają na sterowanie; stan po resecie bezpieczny.
   5. *Zakres:* diff robi to, co opisano w ticketach paczki, i nic więcej.
+  6. *Kod do pracy 24/7:*
+     - **bezpieczeństwo działania:** bezpieczny stan po resecie, watchdog, sterowanie działa lokalnie bez Wi-Fi, MQTT i HA;
+     - **brak blokowania:** bez `delay()` w pętli, czas z `millis()` i maszyny stanów, odczyty czujników i sieci z limitem czasu;
+     - **odporność na błędy:** walidacja zakresu odczytów, brak danych zgłaszany w HA (`None`, diagnostyka), a nie ukrywany starą wartością;
+     - **zasoby:** bez dynamicznej alokacji w pętli (`String`, `new`), stałe bufory;
+     - **DRY i jedno źródło prawdy:** każda stała, próg i stan w jednym miejscu, bez kopii w kilku plikach;
+     - **testowalność:** czysta logika (decyzje sterowania) w osobnych plikach, bez zależności od sprzętu, z testami w `tests/`;
+     - **czytelność:** komentarz mówi *dlaczego*, nie *co*; krótkie funkcje;
+     - **YAGNI:** ControllerCore rozbudowujemy, gdy tego samego potrzebują co najmniej dwa sterowniki; wcześniej kod zostaje w szkicu.
 - **Patrzymy na całość:** przed zmianą lub dodaniem funkcji w firmware sprawdzamy pozostałe sterowniki i ControllerCore: czy to już nie istnieje i czy nie nadaje się do uspójnienia lub przeniesienia do biblioteki. Wynik zapisujemy w tickecie przed kodowaniem. Przeniesienie do biblioteki to osobny, duży ticket do zatwierdzenia; do tego czasu zmiana zostaje w szkicu z adnotacją w tickecie.
 - **Refaktor nie jest celem samym w sobie.** Domyślnie go nie robimy. Najpierw opisujemy implikacje (ryzyko, wpływ na inne sterowniki, koszt testu na sprzęcie) i konkretną korzyść (np. nowy sterownik bez kopiowania kodu, prostsze testy, mniej miejsc do zmiany). Refaktor ma komentarz w tickecie (co, dlaczego, co ma się nie zmienić) albo osobny ticket, zapisany przed kodowaniem, i osobny commit z numerem ticketu. Refaktor nie zmienia zachowania: dowodzą tego testy na komputerze, a czego nie da się tak sprawdzić, wymaga testu na sprzęcie.
 - **Duże zmiany zatwierdza właściciel w tickecie przed kodowaniem:** struktura biblioteki, logika sterowania, publiczne API, wszystko, co dotyka pompy lub zaworów. Mały, bezpieczny porządek (nazwa, stała, duplikat) w zakresie ticketu można zrobić od razu, jeśli potwierdzają go testy na komputerze.
