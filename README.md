@@ -22,6 +22,8 @@ sprzęcie i wydania są moje, a kod powstaje we współpracy z AI (Claude).
 
 <p align="center"><img src="docs/img/ha-nawadnianie.png" width="760" alt="Sterownik nawadniania w Home Assistant"><br><em>Ten sam sterownik w Home Assistant: 10 zaworów, wersja firmware i diagnostyka wykryte automatycznie przez MQTT</em></p>
 
+<p align="center"><img src="docs/img/ha-diagnostyka.png" width="400" alt="Encje diagnostyczne sterownika w Home Assistant"><br><em>Autodiagnostyka z biblioteki ControllerCore: pamięć, czas pętli, reconnecty, powód resetu, sygnał Wi-Fi i zbiorcza flaga „Problem sterownika”</em></p>
+
 ## Zasady projektowe
 
 - **Bezpieczeństwo przed wygodą:** sterowanie działa lokalnie, także bez Wi-Fi, MQTT i Home Assistant; po resecie sterownik
