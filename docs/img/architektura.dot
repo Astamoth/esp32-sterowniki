@@ -1,0 +1,20 @@
+digraph G {
+  graph [rankdir=LR, bgcolor="white", pad=0.3, nodesep=0.35, ranksep=0.9, fontname="DejaVu Sans"];
+  node  [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=13, color="#2f6f8f", fillcolor="#e8f3f8", penwidth=1.4, margin="0.18,0.10"];
+  edge  [color="#555555", fontname="DejaVu Sans", fontsize=11, penwidth=1.3];
+
+  subgraph cluster_esp {
+    label="Sterowniki ESP32"; fontsize=14; fontname="DejaVu Sans Bold"; style="rounded,dashed"; color="#999999";
+    N [label="Nawadnianie\n10 zaworów"];
+    B [label="Basen\ni kolektor słoneczny"];
+    C [label="Pompa CO\n+ ekran"];
+    S [label="Poziom szamba\n(w testach)"];
+    CC [label="ControllerCore\nwatchdog · Wi-Fi · OTA · sesja MQTT\ndiscovery HA · autodiagnostyka", shape=box3d, style=filled, fillcolor="#fff4d6", color="#b08a2e"];
+  }
+  M  [label="Broker MQTT", shape=cylinder, fillcolor="#eeeeee", color="#666666", style=filled];
+  HA [label="Home Assistant\nsterowanie · diagnostyka\npowiadomienia push", fillcolor="#e6f4ea", color="#3c8d5a"];
+
+  {N B C S} -> M [dir=both];
+  M -> HA [dir=both, label=" encje\n (auto-discovery)"];
+  CC -> {N B C S} [style=dashed, arrowhead=none, color="#b08a2e"];
+}
