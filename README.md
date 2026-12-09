@@ -18,7 +18,7 @@ sprzęcie i wydania są moje, a kod powstaje we współpracy z AI (Claude).
 | **Pompa CO** (nanoESP32-C6, ekran) | pompa obiegowa kuchni kaflowej z płaszczem wodnym | autonomiczna logika z priorytetami (awaria czujnika = pompa pracuje), ochrona pompy przed zakleszczeniem, ekran z odczytami pobieranymi przez MQTT ze sterownika basenu |
 | **Poziom szamba** | pomiar poziomu | filtrowanie odczytów i alarm awarii pomiaru; w testach na gałęzi `wydanie/szambo-1.0` |
 
-<p align="center"><img src="docs/img/sterownik-montaz.jpg" width="560" alt="Sterownik ESP32 z modułem 8 przekaźników w trakcie montażu"><br><em>Sterownik ESP32 z modułem 8 przekaźników w trakcie montażu</em></p>
+<p align="center"><img src="docs/img/sterownik-montaz.jpg" width="560" alt="Sterownik nawadniania (10 sekcji) w trakcie montażu: moduł 8 przekaźników, przed dołożeniem dwóch kolejnych kanałów"><br><em>Sterownik nawadniania (10 sekcji) w trakcie montażu: moduł 8 przekaźników, przed dołożeniem dwóch kolejnych kanałów</em></p>
 
 ## Zasady projektowe
 
