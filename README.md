@@ -36,25 +36,10 @@ sprzęcie i wydania są moje, a kod powstaje we współpracy z AI (Claude).
 
 ## Architektura
 
-```mermaid
-flowchart LR
-    CC[["ControllerCore<br/>watchdog · Wi-Fi · OTA · MQTT<br/>discovery HA · diagnostyka"]]
-    N[Nawadnianie]
-    B[Basen i kolektor]
-    C[Pompa CO + ekran]
-    S[Szambo]
-    M[(Broker MQTT)]
-    HA[Home Assistant]
-    CC -.- N
-    CC -.- B
-    CC -.- C
-    CC -.- S
-    N <--> M
-    B <--> M
-    C <--> M
-    S <--> M
-    M <--> HA
-```
+<p align="center"><img src="docs/img/architektura.png" width="820" alt="Architektura: sterowniki ESP32 na bibliotece ControllerCore, broker MQTT i Home Assistant"></p>
+
+Każdy sterownik działa samodzielnie i steruje urządzeniami także bez łączności. Przez broker MQTT publikuje stany i diagnostykę
+oraz odbiera polecenia, a Home Assistant sam wykrywa jego encje. Źródło schematu: [`docs/img/architektura.dot`](docs/img/architektura.dot) (Graphviz).
 
 ## Jak pracuję
 
