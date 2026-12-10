@@ -97,3 +97,8 @@ g++ -std=c++17 -I firmware/esp32_pool_controller tests/pool_solar_logic/test_Poo
 g++ -std=c++17 -I firmware/esp32_szambo_controller tests/szambo_level/test_SzamboLevel.cpp -o /tmp/t && /tmp/t
 bash tests/sketch_host/run.sh
 ```
+
+`tests/sketch_host` uruchamia każdy szkic w trzech trybach czasu atrapy: czas stały w obiegu, czas płynący (każde `millis()` +1 ms,
+wykrywa błędy „`now` z początku obiegu kontra `millis()`”) i przełom (start 40 s przed przepełnieniem `millis()`), oraz scenariusze
+awarii (`driver_<sterownik>.cpp`: utrata brokera i Wi-Fi, reset awaryjny, błędne polecenia). Czas w szkicach trzymamy w `uint32_t`:
+`unsigned long` ma na komputerze 64 bity i przełom nie byłby sprawdzony. CI powtarza testy z sanitizerami (`EXTRA_FLAGS`).

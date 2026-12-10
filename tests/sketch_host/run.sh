@@ -1,6 +1,11 @@
 #!/bin/sh
-# Przebieg szkicow na komputerze z atrapami (bez ESP32): kompilacja, sesja MQTT, encje i tematy wg schematu #63.
-# Nie zastepuje kompilacji w Arduino IDE ani testu na sprzecie. Wymaga g++ i python3.
+# Przebieg szkicow na komputerze z atrapami (bez ESP32): kompilacja, sesja MQTT, encje i tematy wg schematu #63,
+# scenariusze awarii (#72). Nie zastepuje kompilacji w Arduino IDE ani testu na sprzecie. Wymaga g++ i python3.
+# Kazdy przebieg idzie w trzech trybach czasu atrapy (#72):
+#   staly    - czas stoi w obrebie obiegu (zmienia go tylko delay()),
+#   plynacy  - kazde millis() przesuwa czas o 1 ms (wykrywa bledy "now z poczatku obiegu kontra millis()"),
+#   przelom  - plynacy, start 40 s przed przepelnieniem millis() (2^32 ms).
+# EXTRA_FLAGS: dodatkowe flagi kompilatora (np. -fsanitize=address,undefined w CI).
 set -e
 cd "$(dirname "$0")"
 ROOT=../..
@@ -8,12 +13,14 @@ LIB=$ROOT/libraries/ControllerCore
 STUBS=$LIB/extras/host_test/stubs
 OUT=${OUT:-/tmp/sketch_host}
 mkdir -p "$OUT"
-FLAGS="-std=c++17 -Wall -Wextra -Wno-unused-parameter -DCC_HOST_TEST -Istubs -I$STUBS -I$LIB/src -include vector -include string"
+FLAGS="-std=c++17 -Wall -Wextra -Wno-unused-parameter -DCC_HOST_TEST -Istubs -I$STUBS -I$LIB/src -include vector -include string ${EXTRA_FLAGS:-}"
 LIBSRC="$LIB/src/*.cpp $STUBS/stubs.cpp stubs/sketch_extra.cpp"
+MODES="staly:0:0 plynacy:1:0 przelom:1:4294927295"
 
-build() {   # nazwa katalog_szkicu plik_ino prefiks [atrapa_sprzetu.h]
-  name=$1; dir=$ROOT/firmware/$2; ino=$3; prefix=$4
-  hw=""; [ -n "$5" ] && hw="-include stubs/$5"
+# nazwa katalog_szkicu plik_ino prefiks driver_scenariuszy [atrapa_sprzetu.h]
+build() {
+  name=$1; dir=$ROOT/firmware/$2; ino=$3; prefix=$4; scen=$5
+  hw=""; [ -n "$6" ] && hw="-include stubs/$6"
   work="$OUT/$name"
   rm -rf "$work"; mkdir -p "$work"
   cp "$dir"/*.h "$dir/$ino" "$work"/ 2>/dev/null || cp "$dir/$ino" "$work"/
@@ -26,23 +33,27 @@ build() {   # nazwa katalog_szkicu plik_ino prefiks [atrapa_sprzetu.h]
   fi
   echo "== $name: kompilacja =="
   g++ $FLAGS $hw -x c++ "$work/$ino" -x none driver.cpp $LIBSRC -o "$work/run"
-  echo "== $name: przebieg =="
-  "$work/run" "$work/mqtt.log" > "$work/serial.log" || { tail -20 "$work/serial.log"; exit 1; }
-  tail -1 "$work/serial.log"
-  python3 check.py "$work/mqtt.log" "$prefix" "$work/encje.md"
+  g++ $FLAGS $hw -x c++ "$work/$ino" -x none "$scen" $LIBSRC -o "$work/scen"
+  for m in $MODES; do
+    mode=${m%%:*}; rest=${m#*:}; tick=${rest%%:*}; start=${rest#*:}
+    echo "== $name: przebieg ($mode) =="
+    SH_TICK=$tick SH_START=$start "$work/run" "$work/mqtt_$mode.log" > "$work/serial_$mode.log" || { tail -20 "$work/serial_$mode.log"; exit 1; }
+    tail -1 "$work/serial_$mode.log"
+    python3 check.py "$work/mqtt_$mode.log" "$prefix" "$work/encje.md"
+    SH_TICK=$tick SH_START=$start "$work/scen" > "$work/scen_$mode.log" || { grep -E "^FAIL" "$work/scen_$mode.log" | head -20; echo "FAIL: $name - scenariusze ($mode)"; exit 1; }
+    tail -1 "$work/scen_$mode.log"
+  done
 }
 
-build basen esp32_pool_controller esp32_pool_controller.ino basen
-build co esp32_co_controller esp32_co_controller.ino co
-build nawadnianie esp32_irrigation_controller esp32_irrigation_controller.ino nawadnianie
-build szambo esp32_szambo_controller esp32_szambo_controller.ino szambo szambo_hw.h
-# Szambo: pierwszy blok zaraz po starcie, wynik ok. 85 cm mimo brakow echa i odbic (filtr), stany pomiarow opublikowane.
-grep -q "\[POMIAR\] #1 OK: 8[45]\." "$OUT/szambo/serial.log" || { echo "FAIL: szambo - brak dobrego pierwszego pomiaru ok. 85 cm"; grep POMIAR "$OUT/szambo/serial.log"; exit 1; }
-grep -q "^PUB	szambo/napelnienie	5" "$OUT/szambo/mqtt.log" || { echo "FAIL: szambo - brak publikacji napelnienia ok. 50 %"; exit 1; }
-# Szambo: awaria czujnika (brak echa) -> LEVEL_FAIL i puste stany po 6 blokach, powrot po "zmierz".
-g++ $FLAGS -include stubs/szambo_hw.h -x c++ "$OUT/szambo/esp32_szambo_controller.ino" -x none driver_szambo.cpp $LIBSRC -o "$OUT/szambo/awaria"
-"$OUT/szambo/awaria" > "$OUT/szambo/awaria.log" || { grep -E "FAIL|POMIAR" "$OUT/szambo/awaria.log" | tail -20; exit 1; }
-tail -1 "$OUT/szambo/awaria.log"
-# Zawor otwarty poleceniem nie moze byc od razu zamkniety przez limit 30 min (blad czasu z poczatku obiegu).
-if grep -q "przekroczyl 30 minut" "$OUT/nawadnianie/serial.log"; then echo "FAIL: zawor zamkniety przez limit czasu zaraz po otwarciu"; exit 1; fi
+build basen esp32_pool_controller esp32_pool_controller.ino basen driver_basen.cpp
+build co esp32_co_controller esp32_co_controller.ino co driver_co.cpp
+build nawadnianie esp32_irrigation_controller esp32_irrigation_controller.ino nawadnianie driver_nawadnianie.cpp
+build szambo esp32_szambo_controller esp32_szambo_controller.ino szambo driver_szambo.cpp szambo_hw.h
+for mode in staly plynacy przelom; do
+  # Szambo: pierwszy blok zaraz po starcie, wynik ok. 85 cm mimo brakow echa i odbic (filtr), stany pomiarow opublikowane.
+  grep -q "\[POMIAR\] #1 OK: 8[45]\." "$OUT/szambo/serial_$mode.log" || { echo "FAIL: szambo ($mode) - brak dobrego pierwszego pomiaru ok. 85 cm"; grep POMIAR "$OUT/szambo/serial_$mode.log"; exit 1; }
+  grep -q "^PUB	szambo/napelnienie	5" "$OUT/szambo/mqtt_$mode.log" || { echo "FAIL: szambo ($mode) - brak publikacji napelnienia ok. 50 %"; exit 1; }
+  # Zawor otwarty poleceniem nie moze byc od razu zamkniety przez limit 30 min (blad czasu z poczatku obiegu).
+  if grep -q "przekroczyl 30 minut" "$OUT/nawadnianie/serial_$mode.log"; then echo "FAIL: nawadnianie ($mode) - zawor zamkniety przez limit czasu zaraz po otwarciu"; exit 1; fi
+done
 echo "szkice na komputerze OK"

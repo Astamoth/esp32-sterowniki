@@ -7,6 +7,7 @@
 #include "esp_timer.h"
 
 uint32_t g_millis = 0;
+uint32_t g_millisTick = 0;
 int g_pinMode[64], g_pinLevel[64];
 SerialClass Serial;
 EspClass ESP;

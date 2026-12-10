@@ -9,7 +9,11 @@
 
 typedef uint8_t byte;
 extern uint32_t g_millis;
-inline uint32_t millis() { return g_millis; }
+// g_millisTick > 0: kazde wywolanie millis() przesuwa czas o tyle ms (jak na ESP32, gdzie czas plynie w trakcie obiegu).
+// Domyslnie 0 (czas stoi w obrebie obiegu, zmienia go tylko delay()); tryb > 0 wykrywa bledy typu "now z poczatku obiegu
+// kontra millis() pozniej" (np. polecenie MQTT wykonane w loopBegin(), #72).
+extern uint32_t g_millisTick;
+inline uint32_t millis() { uint32_t v = g_millis; g_millis += g_millisTick; return v; }
 inline void delay(uint32_t ms) { g_millis += ms; }
 
 #define LOW 0

@@ -1,14 +1,11 @@
 // Scenariusz awarii czujnika szamba na komputerze (atrapy): dobry pomiar -> odlaczony czujnik (brak echa) ->
 // po FAIL_BLOCKS_LIMIT blednych blokach flaga LEVEL_FAIL ("Problem sterownika") i puste stany pomiarow ->
 // czujnik wraca, "zmierz" z konsoli -> wynik i koniec problemu. Pojedynczy blad nie publikuje starego wyniku.
-#include <ControllerCore.h>
+#include "sh_common.h"
 #include <string>
 #include <vector>
 #include <cstdio>
 
-void setup();
-void loop();
-extern CcApp app;
 
 static int fails = 0;
 #define CHECK(c, msg) do { if (!(c)) { printf("FAIL: %s\n", msg); fails++; } } while (0)
@@ -30,6 +27,7 @@ static std::string last(const std::string& topic) {
 static void runMs(uint32_t ms) { uint32_t end = g_millis + ms; while ((int32_t)(g_millis - end) < 0) loop(); }
 
 int main() {
+  shTimeInit();
   g_wifiStatus = WL_CONNECTED;
   g_brokerUp = true;
   setup();

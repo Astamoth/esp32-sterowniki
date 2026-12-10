@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 SRC="../../src/*.cpp"
-FLAGS="-std=c++17 -Wall -Wextra -DCC_HOST_TEST -Istubs -I../../src -include vector -include string"
+FLAGS="-std=c++17 -Wall -Wextra -DCC_HOST_TEST -Istubs -I../../src -include vector -include string ${EXTRA_FLAGS:-}"
 echo "== test_core (watchdog, RTC, self-diag, Wi-Fi, OTA, diagnostyka) =="
 g++ $FLAGS test_core.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_core
 /tmp/cc_test_core

@@ -27,7 +27,16 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -I firmware/esp32_szambo_controller tests/szambo_level/test_SzamboLevel.cpp -o /tmp/szambo_level_test
           /tmp/szambo_level_test
-      - name: Przebieg szkicow na komputerze (atrapy; schemat tematow i encji)
+      - name: Przebieg szkicow na komputerze (atrapy; schemat tematow i encji, scenariusze awarii, trzy tryby czasu)
         run: bash tests/sketch_host/run.sh
+      - name: Sanitizery (adresy i niezdefiniowane zachowanie) - biblioteka i szkice
+        env:
+          EXTRA_FLAGS: -fsanitize=address,undefined -fno-omit-frame-pointer -g
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+          ASAN_OPTIONS: detect_leaks=0
+          OUT: /tmp/sketch_host_asan
+        run: |
+          bash libraries/ControllerCore/extras/host_test/run.sh
+          bash tests/sketch_host/run.sh
       - name: Budowanie paczek ZIP
         run: tools/build_zips.sh
