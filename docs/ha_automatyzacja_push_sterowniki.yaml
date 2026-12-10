@@ -1,3 +1,4 @@
+# Zamien notify.mobile_app_TWOJ_TELEFON na wlasna usluge powiadomien (HA: Narzedzia deweloperskie > Akcje, szukaj "notify.mobile_app_").
 alias: Sterowniki - powiadomienia push
 description: >-
   Push przy "Problem sterownika" oraz po 10 minutach braku łączności (basen,
@@ -53,7 +54,7 @@ actions:
                 'unavailable'] %}{% set out.items = out.items + [m.get(r, r)]
                 %}{% endfor %} {{ out.items | join(', ') if out.items else 'brak
                 opisu' }}
-          - action: notify.mobile_app_iphone_marcin
+          - action: notify.mobile_app_TWOJ_TELEFON
             data:
               title: '⚠️ {{ dev_name }}: problem'
               message: '{{ reason_text | trim }}'
@@ -64,7 +65,7 @@ actions:
           - condition: trigger
             id: offline
         sequence:
-          - action: notify.mobile_app_iphone_marcin
+          - action: notify.mobile_app_TWOJ_TELEFON
             data:
               title: '🔌 {{ dev_name }}: brak łączności'
               message: >-
@@ -81,7 +82,7 @@ actions:
               {{ (trigger.to_state.last_changed -
               trigger.from_state.last_changed).total_seconds() > 600 }}
         sequence:
-          - action: notify.mobile_app_iphone_marcin
+          - action: notify.mobile_app_TWOJ_TELEFON
             data:
               title: '✅ {{ dev_name }}: łączność wróciła'
               message: Sterownik jest ponownie dostępny.
