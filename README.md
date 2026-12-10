@@ -8,6 +8,7 @@ Sterowniki ESP32 (Wi-Fi, MQTT, Home Assistant) i wspólna biblioteka **Controlle
 | `firmware/esp32_co_controller/` | sterownik pompy obiegowej CO (ESP32-C6, ekran, dioda RGB) | 1.4R |
 | `firmware/esp32_pool_controller/` | sterownik basenu i kolektora | 5.6R |
 | `firmware/esp32_irrigation_controller/` | sterownik nawadniania (10 zaworów) | 3.6R |
+| `firmware/esp32_szambo_controller/` | pomiar poziomu szamba (ESP-WROOM-32, czujnik ultradźwiękowy RCWL-1655) | 1.0R (w testach) |
 | `templates/CcSecrets/` | **szablon** pliku z hasłami (puste pola) | 1.0.0 |
 | `tests/`, `tests_hw/` | testy logiki na komputerze i szkice testowe na sprzęt | |
 | `docs/` | BACKLOG, specyfikacja CO, schematy, automatyzacja HA, migracja na schemat Core 1.6 | |
@@ -93,5 +94,6 @@ rozbieżności obowiązuje README, a rozbieżność poprawiamy w obu miejscach.
 bash libraries/ControllerCore/extras/host_test/run.sh
 g++ -std=c++17 -I firmware/esp32_co_controller tests/co_pump_logic/test_CoPumpLogic.cpp -o /tmp/t && /tmp/t
 g++ -std=c++17 -I firmware/esp32_pool_controller tests/pool_solar_logic/test_PoolSolarLogic.cpp -o /tmp/t && /tmp/t
+g++ -std=c++17 -I firmware/esp32_szambo_controller tests/szambo_level/test_SzamboLevel.cpp -o /tmp/t && /tmp/t
 bash tests/sketch_host/run.sh
 ```
