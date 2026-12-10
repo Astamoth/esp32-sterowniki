@@ -92,6 +92,46 @@ int main() {
   Serial.input = nullptr;
   CHECK(Preferences::db["pool/boots"] == 0 && idx(g_mqttLog, "PUB\t") < 0);
 
+  printf("[test] CcSettings/CcCounter: czas polecenia pozniejszy niz now obiegu (#71)\n");
+  {
+    Preferences::reset();
+    CcSettings st; st.begin("co", 10000);
+    int k = st.add("on_temp", 300, 200, 400);
+    CHECK(st.load());
+    uint32_t now = 100000;                 // poczatek obiegu (loopBegin)
+    CHECK(st.set((uint8_t)k, 305, now + 3));  // polecenie w loopBegin(): millis() o 3 ms pozniej
+    st.loop(now);                          // ten sam obieg: settings.loop(now)
+    CHECK(st.writeCount() == 0 && st.dirty());
+    st.loop(now + 9000);
+    CHECK(st.writeCount() == 0);
+    CHECK(st.set((uint8_t)k, 310, now + 9500));   // kolejna zmiana przesuwa termin zapisu
+    st.loop(now + 13000);
+    CHECK(st.writeCount() == 0);
+    st.loop(now + 19500);
+    CHECK(st.writeCount() == 1 && !st.dirty() && Preferences::db["co/on_temp"] == 310);
+    // przez przepelnienie millis()
+    CcSettings sw; sw.begin("co", 10000);
+    int kw = sw.add("on_temp", 300, 200, 400);
+    sw.load();
+    uint32_t t0 = 0xFFFFFFFFUL - 2000;
+    sw.set((uint8_t)kw, 320, t0 + 5);
+    sw.loop(t0);
+    CHECK(sw.writeCount() == 0);
+    sw.loop(t0 + 10010);                   // po przepelnieniu
+    CHECK(sw.writeCount() == 1);
+
+    CcCounter c; c.begin("co", "idle_s", 60000);
+    c.load();
+    c.add(5);
+    g_millis = 200000;
+    CHECK(c.flush());                      // flush() z millis() pozniejszym niz now nastepnego loop()
+    c.add(5);
+    c.loop(199990);
+    CHECK(c.writeCount() == 1);
+    c.loop(260000);
+    CHECK(c.writeCount() == 2);
+  }
+
   printf("%d OK, %d FAIL\n", g_pass, g_fail);
   return g_fail ? 1 : 0;
 }

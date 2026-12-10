@@ -10,7 +10,11 @@ wystarczy przebudowa z nową biblioteką.
   tylko podpowiada składnię. Encja ma `total_increasing`, więc HA traktuje spadek do 0 jak nowy cykl licznika.
 - `CcReset::resetBootCount(przestrzeń, klucz)`.
 - `CcConsole::setSystemCommands(fn, pomoc)`: polecenia systemowe po hooku szkicu, przed wbudowanymi (hook szkicu ma pierwszeństwo).
-- Testy: `test_v17`.
+- #71: `CcSettings::loop()` i `CcCounter::loop()` liczą upływ czasu ze znakiem. Gdy szkic podaje `now` z początku obiegu, a `set()` dostał
+  późniejszy `millis()` (polecenie MQTT wykonane w `loopBegin()`), zapis do NVS czeka teraz pełne opóźnienie (wcześniej szedł od razu,
+  bo różnica bez znaku się przekręcała). API bez zmian.
+- Testy: `test_v17` (w tym regresja #71). Atrapa `millis()` z opcjonalnym przyrostem na wywołanie (`g_millisTick`, #72);
+  `EXTRA_FLAGS` w `extras/host_test/run.sh` (np. sanitizery w CI).
 
 ## 1.6.0
 

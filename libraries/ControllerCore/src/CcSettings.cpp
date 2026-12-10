@@ -83,13 +83,20 @@ bool CcSettings::commit(uint32_t now) {
   return ok;
 }
 
+// 1.7.0 (#71): uplyw czasu ze znakiem. Szkic moze podac "now" z poczatku obiegu, a set() dostac pozniejszy millis()
+// (polecenie MQTT wykonane w loopBegin()); roznica bez znaku przekrecilaby sie i zapis poszedlby od razu.
+static bool ccElapsed(uint32_t now, uint32_t since, uint32_t ms) {
+  int32_t d = (int32_t)(now - since);
+  return d >= 0 && (uint32_t)d >= ms;
+}
+
 void CcSettings::loop(uint32_t now) {
   bool due = false;
   for (uint8_t i = 0; i < _count; i++) {
-    if (_items[i].dirty && now - _items[i].changedAt >= _delay) due = true;
+    if (_items[i].dirty && ccElapsed(now, _items[i].changedAt, _delay)) due = true;
   }
   if (!due) return;
-  if (_failed && now - _lastFail < _delay) return;   // po bledzie ponawiamy dopiero po kolejnym opoznieniu
+  if (_failed && !ccElapsed(now, _lastFail, _delay)) return;   // po bledzie ponawiamy dopiero po kolejnym opoznieniu
   commit(now);
 }
 
@@ -137,7 +144,7 @@ bool CcCounter::commit(uint32_t now) {
 }
 
 void CcCounter::loop(uint32_t now) {
-  if (_dirty && now - _lastCommit >= _interval) commit(now);
+  if (_dirty && ccElapsed(now, _lastCommit, _interval)) commit(now);   // #71: jak CcSettings (flush() ustawia millis())
 }
 
 bool CcCounter::flush() {

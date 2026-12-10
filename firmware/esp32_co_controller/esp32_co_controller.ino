@@ -530,7 +530,7 @@ void loop() {
 
   if (mqtt.ready()) {
     if (now - lastSensorPublish >= SENSOR_PUBLISH_MS) { lastSensorPublish = now; pubMeasurements(); }
-    if (now - lastPumpPublish >= PUMP_PUBLISH_MS) pubPump();
+    if (millis() - lastPumpPublish >= PUMP_PUBLISH_MS) pubPump();   // millis(): pubPump() w synchronizacji ustawia czas pozniejszy niz now (#71)
   }
 
   // Diagnostyka co 5 min, RSSI, koniec pomiaru petli (bez OTA), "Problem sterownika", watchdog.
