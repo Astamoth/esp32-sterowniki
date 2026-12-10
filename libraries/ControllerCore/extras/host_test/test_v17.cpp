@@ -5,6 +5,7 @@
 #include <cstring>
 #include "ControllerCore.h"
 #include "Preferences.h"
+#include "esp_task_wdt.h"
 
 static int g_fail = 0, g_pass = 0;
 #define CHECK(cond) do { if (cond) g_pass++; else { g_fail++; printf("  FAIL line %d: %s\n", __LINE__, #cond); } } while (0)
@@ -130,6 +131,34 @@ int main() {
     CHECK(c.writeCount() == 1);
     c.loop(260000);
     CHECK(c.writeCount() == 2);
+  }
+
+  printf("[test] CcApp: watchdog nieaktywny = Problem sterownika z NO_WDT (#74)\n");
+  {
+    CcSelfDiag sd; sd.begin();
+    sd.setHeldFlag(CcSelfDiag::NoWdt, true);
+    char r[64]; sd.reasonText(r, sizeof(r));
+    CHECK(sd.active() && strcmp(r, "NO_WDT") == 0 && sd.changed() && (sd.mask() & CcSelfDiag::NoWdt));
+    g_millis += 3600000UL; sd.update(g_millis, 10);   // brak histerezy: flaga trzyma sie mimo braku naruszen
+    CHECK(sd.active());
+    sd.setHeldFlag(CcSelfDiag::NoWdt, false);
+    sd.reasonText(r, sizeof(r));
+    CHECK(!sd.active() && strcmp(r, "OK") == 0);
+
+    // CcApp: blad konfiguracji TWDT
+    g_wdtFail = 1;
+    CHECK(!ccWatchdog.begin(15000) && !ccWatchdog.enabled());
+    CcApp& a = app;
+    CcAppConfig c2; c2.prefix = "basen"; c2.mqtt.server = "10.0.0.1";
+    a.beginBoot(c2);
+    a.begin(c2);
+    CHECK(a.selfDiag.active());
+    char r2[64]; a.selfDiag.reasonText(r2, sizeof(r2));
+    CHECK(strstr(r2, "NO_WDT") != nullptr);
+    g_wdtFail = 0;
+    a.beginBoot(c2);
+    a.begin(c2);
+    CHECK(ccWatchdog.enabled() && !a.selfDiag.active());
   }
 
   printf("%d OK, %d FAIL\n", g_pass, g_fail);

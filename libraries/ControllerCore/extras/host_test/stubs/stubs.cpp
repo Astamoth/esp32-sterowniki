@@ -34,6 +34,7 @@ bool Preferences::failBegin = false, Preferences::failWrite = false;
 int Preferences::writes = 0;
 int g_wdtInitialized = 1, g_wdtSubscribed = 0, g_wdtResets = 0;
 uint32_t g_wdtTimeout = 5000;
+int g_wdtFail = 0;
 esp_reset_reason_t g_resetReason = ESP_RST_POWERON;
 int64_t g_timerUs = 0;
 

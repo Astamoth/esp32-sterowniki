@@ -16,6 +16,8 @@ bool CcApp::begin(const CcAppConfig& cfg) {
   wifi.begin(cfg.wifi);
   ota.begin(cfg.ota);
   selfDiag.begin(cfg.selfDiag);
+  // 1.7.0 (#74): watchdog nieaktywny (blad konfiguracji TWDT w beginBoot) = "Problem sterownika" z NO_WDT.
+  selfDiag.setHeldFlag(CcSelfDiag::NoWdt, !ccWatchdog.enabled());
 
   diag.begin(device.info());
   ha.begin(device.info());
