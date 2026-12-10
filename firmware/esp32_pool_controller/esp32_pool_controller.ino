@@ -91,7 +91,7 @@ constexpr uint32_t LOCKOUT3_MS = 40UL * 60UL * 1000UL;
 bool pumpSandState = false;
 bool pumpCirculationState = false;
 const char* pumpRestoreInfo = "POWER_OFF"; // co zrobiono z pompami po starcie (encja pump_restore)
-constexpr unsigned long PUMP_RESTORE_STAGGER_MS = 2500UL; // odstep miedzy rozruchem pomp
+constexpr uint32_t PUMP_RESTORE_STAGGER_MS = 2500UL; // odstep miedzy rozruchem pomp
 constexpr uint8_t MAX_UNEXPECTED_RESETS = 3;              // 3. awaryjny restart -> pompy OFF
 constexpr uint32_t STABLE_RUN_MS = 10UL * 60UL * 1000UL;  // 10 min stabilnej pracy zeruje licznik awarii
 
@@ -150,14 +150,14 @@ CcRtcState rtc;           // w polu value() przechowujemy maske pomp (bit0 = pia
 
 // ---------------- INTERWALY ----------------
 constexpr uint32_t WDT_TIMEOUT_MS = 15000UL;
-constexpr unsigned long SENSOR_INTERVAL_MS = 15000UL;
+constexpr uint32_t SENSOR_INTERVAL_MS = 15000UL;
 constexpr uint32_t DS_CONVERSION_WAIT_MS = 800UL;     // konwersja 12-bit: maks. 750 ms
 constexpr uint8_t DS_FAIL_LIMIT = 3;                  // tyle kolejnych bledow = czujnik niedostepny (wczesniej trzymana ostatnia wartosc)
-constexpr unsigned long SENSOR_INIT_RETRY_INTERVAL_MS = 60000UL;
+constexpr uint32_t SENSOR_INIT_RETRY_INTERVAL_MS = 60000UL;
 // Diagnostyka do HA i log co 5 min: CcApp (CcAppConfig::diagnosticsIntervalMs).
 
-unsigned long lastSensorCycle = 0;
-unsigned long lastSensorInitRetry = 0;
+uint32_t lastSensorCycle = 0;
+uint32_t lastSensorInitRetry = 0;
 
 // ---------------- SELF-DIAGNOSTYKA: PROGI (dobrane z wykresow HA, 22-26.11.2026) ----------------
 // Dane z pracy 5.1R: wolny heap ok. 204 kB, minimum od startu 158 kB (kroki w dol tylko w pierwszych ok. 1,5 doby, potem
@@ -299,13 +299,13 @@ void applySolarDecision() {
 }
 
 // Wywolywane w kazdym obiegu loop(), rowniez bez Wi-Fi/MQTT.
-void updateSolar(unsigned long now) {
+void updateSolar(uint32_t now) {
   SolarInput in;
   in.havePv = pvAvailable && pvValid;
   in.wm2 = irradianceWm2;
   in.haveDt = dsBeforeAvailable && dsAfterAvailable && isfinite(tempBefore) && isfinite(tempAfter);
   in.dtTenths = in.haveDt ? (int32_t)lroundf((tempAfter - tempBefore) * 10.0f) : 0;
-  solar.update((uint32_t)now, in);
+  solar.update(now, in);
   applySolarDecision();
   if (solarPublishPending && mqtt.ready()) publishSolarStates();
 }
@@ -507,7 +507,7 @@ int readPercent(uint8_t pin) {
   return constrain(percent, 0, 100);
 }
 
-void startSensorCycle(unsigned long now) {
+void startSensorCycle(uint32_t now) {
   lastSensorCycle = now;
 
   rainPercent = readPercent(RAIN_ANALOG);
@@ -611,7 +611,7 @@ void finishWaterTemperatureConversion() {
   if (mqtt.ready()) publishCurrentSensorStates();
 }
 
-void retryUnavailableI2CSensors(unsigned long now) {
+void retryUnavailableI2CSensors(uint32_t now) {
   if (now - lastSensorInitRetry < SENSOR_INIT_RETRY_INTERVAL_MS) return;
   lastSensorInitRetry = now;
   if (!ahtAvailable) {
@@ -628,7 +628,7 @@ void retryUnavailableI2CSensors(unsigned long now) {
   }
 }
 
-void processSensorMeasurements(unsigned long now) {
+void processSensorMeasurements(uint32_t now) {
   retryUnavailableI2CSensors(now);
   if (now - lastSensorCycle >= SENSOR_INTERVAL_MS) startSensorCycle(now);
   finishWaterTemperatureConversion();

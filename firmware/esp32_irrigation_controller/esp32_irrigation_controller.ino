@@ -59,15 +59,15 @@ const char* MQTT_CLIENT_ID = "ESP32_IRRIGATION_CONTROLLER_V2";   // bez zmian (m
 constexpr uint8_t RELAY_COUNT = 10;
 const uint8_t relayPins[RELAY_COUNT] = { 22, 23, 25, 26, 27, 18, 19, 21, 4, 13 };
 bool relayState[RELAY_COUNT] = { false };
-unsigned long valveOpenTime[RELAY_COUNT] = { 0 };
-constexpr unsigned long MAX_OPEN_TIME_MS = 30UL * 60UL * 1000UL;
-constexpr unsigned long VALVE_SWITCH_DELAY_MS = 100UL;
+uint32_t valveOpenTime[RELAY_COUNT] = { 0 };
+constexpr uint32_t MAX_OPEN_TIME_MS = 30UL * 60UL * 1000UL;
+constexpr uint32_t VALVE_SWITCH_DELAY_MS = 100UL;
 
 // ---------------- BEZPIECZENSTWO ----------------
-constexpr unsigned long MAX_DISCONNECT_TIME_MS = 5UL * 60UL * 1000UL;
+constexpr uint32_t MAX_DISCONNECT_TIME_MS = 5UL * 60UL * 1000UL;
 bool isDisconnected = false;
 bool emergencyShutdownTriggered = false;
-unsigned long disconnectStartTime = 0;
+uint32_t disconnectStartTime = 0;
 
 // ---------------- WATCHDOG ----------------
 constexpr uint32_t WDT_TIMEOUT_MS = 15000; // jak w sterowniku basenu; ustawiany przez reconfigure
@@ -259,7 +259,7 @@ bool syncValveStates() {
 // =====================================================
 // MONITOROWANIE CZASU PRACY ZAWOROW
 // =====================================================
-void checkValveTimers(unsigned long now) {
+void checkValveTimers(uint32_t now) {
   for (uint8_t i = 0; i < RELAY_COUNT; i++) {
     if (relayState[i] && (now - valveOpenTime[i] >= MAX_OPEN_TIME_MS)) {
       Serial.printf("[BEZPIECZENSTWO] Zawor %u przekroczyl 30 minut!\n", (unsigned)(i + 1));
@@ -273,7 +273,7 @@ void checkValveTimers(unsigned long now) {
 // MONITOROWANIE KOMUNIKACJI
 // Odliczanie trwa, gdy choc jedno z polaczen jest niedostepne.
 // =====================================================
-void checkCommunication(unsigned long now) {
+void checkCommunication(uint32_t now) {
   bool wifiConnected = wifi.connected();
   bool mqttConnected = mqtt.connected();
   // Sesja jest uznawana za gotowa dopiero po synchronizacji 10 stanow zaworow.
@@ -293,8 +293,8 @@ void checkCommunication(unsigned long now) {
       emergencyShutdown();
     }
   } else if (isDisconnected) {
-    unsigned long disconnectedTime = now - disconnectStartTime;
-    Serial.printf("[INFO] Komunikacja odzyskana. Czas: %lu sekund.\n", disconnectedTime / 1000UL);
+    uint32_t disconnectedTime = now - disconnectStartTime;
+    Serial.printf("[INFO] Komunikacja odzyskana. Czas: %lu sekund.\n", (unsigned long)(disconnectedTime / 1000UL));
     isDisconnected = false;
     // Nie odtwarzamy poprzedniego stanu zaworow.
     emergencyShutdownTriggered = false;
