@@ -54,6 +54,9 @@ rozbieżności obowiązuje README, a rozbieżność poprawiamy w obu miejscach.
 - Zmiany samej dokumentacji (README, indeks backlogu, `docs/`, w tym automatyzacje HA w YAML) nie wymagają ticketu ani gałęzi wydania; jeśli trwa wydanie, mogą iść na jego gałąź.
 - **Każdy szkic przechodzi `bash tests/sketch_host/run.sh` przed pushem** (kompilacja i przebieg z atrapami: tematy, encje, polecenia, konsola). To jedyne sprawdzenie pełnego szkicu bez ESP32; nie zastępuje kompilacji w Arduino IDE.
 - **Zmiana tematów MQTT lub `unique_id`** = w tej samej paczce wpis w instrukcji migracji (`docs/migracja_*.md`: mapowanie i sprzątanie HA) i aktualizacja automatyzacji HA. Stare urządzenie usuwamy w HA **przed** wgraniem (czyste ID encji bez `_2`).
+- **Repozytorium jest publiczne:** poza hasłami (sekcja wyżej) nie trafiają tu dane osobiste ani adresy: nazwy telefonów w usługach `notify`, e-maile, publiczne adresy IP i domeny. W `docs/` i YAML-ach HA tylko placeholdery (np. `notify.mobile_app_TWOJ_TELEFON`).
+- **Każda zmiana szkicu na gałęzi wydania podnosi jego `FW_VERSION`** (raz na wydanie) i dodaje linijkę w nagłówku szkicu (`// 5.7R (#75): …`). Bez nowej wersji tag się nie utworzy (istniejących tagów workflow nie nadpisuje).
+- **CI z minimalnymi uprawnieniami:** workflow dostaje tylko potrzebne prawa (`permissions: contents: read`; zapis tylko w workflow tagów).
 - **Czynności serwisowe przez konsolę**, nie przez kod jednorazowy przy starcie (np. usuwanie encji, zerowanie liczników). Polecenia nieodwracalne wymagają słowa `tak`.
 
 ## Przegląd zmian i architektura
@@ -68,7 +71,7 @@ rozbieżności obowiązuje README, a rozbieżność poprawiamy w obu miejscach.
   6. *Kod do pracy 24/7:*
      - **bezpieczeństwo działania:** bezpieczny stan po resecie, watchdog, sterowanie działa lokalnie bez Wi-Fi, MQTT i HA;
      - **brak blokowania:** bez `delay()` w pętli, czas z `millis()` i maszyny stanów, odczyty czujników i sieci z limitem czasu;
-     - **odporność na błędy:** walidacja zakresu odczytów, brak danych zgłaszany w HA (`None`, diagnostyka), a nie ukrywany starą wartością;
+     - **odporność na błędy:** walidacja zakresu odczytów, brak danych zgłaszany w HA (`None`, diagnostyka), a nie ukrywany starą wartością: przy błędzie odczytu nie publikujemy (HA zostaje z ostatnim dobrym odczytem i jego czasem), od progu awarii `None` i `SENSOR_FAIL`. Sterowanie może przez ustaloną liczbę cykli (stała w szkicu, np. 2) użyć ostatniej dobrej wartości jako tłumienia pojedynczych zakłóceń (#78);
      - **zasoby:** bez dynamicznej alokacji w pętli (`String`, `new`), stałe bufory;
      - **DRY i jedno źródło prawdy:** każda stała, próg i stan w jednym miejscu, bez kopii w kilku plikach;
      - **testowalność:** czysta logika (decyzje sterowania) w osobnych plikach, bez zależności od sprzętu, z testami w `tests/`;
@@ -81,13 +84,14 @@ rozbieżności obowiązuje README, a rozbieżność poprawiamy w obu miejscach.
 ## Zasady techniczne (szkice na ControllerCore)
 
 - **Wspólny schemat tematów:** encje tylko z klucza (`CcHaDiscovery::entity/measurement`, `app.publishEntity`, `app.publish*`): stan `<prefiks>/<klucz>`, polecenie `<prefiks>/<klucz>/set`, diagnostyka `<prefiks>/diagnostics/<klucz>`, `unique_id` `esp32_<prefiks>_<klucz>`. Klucze ASCII po polsku, nazwy encji z polskimi znakami, bez `default_entity_id`. Brak wartości = `None`.
-- **Szkielet sterownika na `CcApp`:** stan bezpieczny wyjść → Serial → `app.beginBoot(cfg)` → rzeczy szkicu przed siecią → `app.begin(cfg)` → `app.addCommand(...)` i hooki → w `loop()`: `app.loopBegin()` … logika … `app.loopEnd()`. Każdy sterownik ma własny prefiks. Indeksy poleceń tylko z `addCommand()`, nigdy wpisane liczby.
+- **Szkielet sterownika na `CcApp`:** stan bezpieczny wyjść → Serial → `app.beginBoot(cfg)` → rzeczy szkicu przed siecią → `app.begin(cfg)` → `app.addCommand(...)` i hooki → w `loop()`: `app.loopBegin()` … logika … `app.loopEnd()`. Każdy sterownik ma własny prefiks. Indeksy poleceń tylko z `addCommand()`, nigdy wpisane liczby. Szkic ustawia w `CcAppConfig` tylko różnice: dane dostępowe przez `ccConfigFromSecrets(cfg)` (`CcSecretsConfig.h`), reszta to domyślne wartości biblioteki. Logi przez `ccSerialBegin()` i `CC_LOG`, nie `Serial.*`; log diagnostyczny co 5 min ma wspólną część z `CcApp`, szkic dopisuje tylko swoje linie (`onDiagnosticsLog`).
 - **Sterowanie jest niezależne od warstw pokazujących:** ekran i dioda nie wpływają na pompy ani zawory. Po zimnym starcie pompy są wyłączone, a zawory zamknięte. Wyjątek: basen po resecie awaryjnym (WDT, PANIC, BROWNOUT, restart programowy np. po OTA) przywraca ostatni stan pomp z pamięci RTC, z ochroną przed pętlą restartów.
 - **Stałe na górze szkicu:** nowe progi, czasy i piny jako nazwane stałe, nie liczby w kodzie.
 - **Komentarze w kodzie bez polskich znaków (ASCII).** Czcionki GFX nie mają polskich znaków: akcenty na ekranie rysujemy ręcznie.
 - **Zmiana zachowania biblioteki** ma wpis w `libraries/ControllerCore/CHANGELOG.md`. Wzorzec `extras/host_test/golden_trace.txt` odświeżamy tylko świadomie (`UPDATE_GOLDEN=1`), z opisem powodu w CHANGELOG.
-- **Diagnostyka czujników:** każdy czujnik podłączony do sterownika ma wykrywanie awarii (np. kilka kolejnych błędnych odczytów), a awaria ustawia flagę aplikacyjną w self-diagnostyce (`SENSOR_FAIL`, w szambie `LEVEL_FAIL`), widoczną jako „Problem sterownika” w HA. Flaga tylko informuje: sterowanie reaguje na brak danych samo (stan bezpieczny), a nie na flagę. Wyjątki, gdzie awarii nie da się wiarygodnie wykryć: czujnik deszczu w basenie i LD2410 w CO (#78).
-- **Czas w pętli:** `now` z `loopBegin()` jest sprzed wykonania poleceń MQTT. Do porównań z chwilą ustawioną przez polecenie (otwarcie zaworu, start pompy) używaj `millis()`; inaczej różnica bez znaku przekręca się (błąd limitu 30 min w nawadnianiu 3.6R, złapany przez `tests/sketch_host`).
+- **Diagnostyka czujników:** każdy czujnik podłączony do sterownika ma wykrywanie awarii (np. kilka kolejnych błędnych odczytów), a awaria ustawia flagę aplikacyjną `SENSOR_FAIL` w self-diagnostyce (jedna nazwa we wszystkich sterownikach; szambo przechodzi z `LEVEL_FAIL` w #78), widoczną jako „Problem sterownika” w HA. Flaga tylko informuje: sterowanie reaguje na brak danych samo (stan bezpieczny), a nie na flagę. Nowy czujnik to komplet: wykrywanie awarii, `SENSOR_FAIL`, `None` w HA i scenariusz awarii w `tests/sketch_host`. Wyjątki, gdzie awarii nie da się wiarygodnie wykryć: czujnik deszczu w basenie i LD2410 w CO (#78).
+- **Nowa flaga self-diagnostyki** (biblioteki albo szkicu) ma opis w mapie kodów automatyzacji push (`docs/ha_automatyzacja_push_sterowniki.yaml`), inaczej powiadomienie pokaże surowy kod.
+- **Czas w pętli:** `now` z `loopBegin()` jest sprzed wykonania poleceń MQTT. Do porównań z chwilą ustawioną przez polecenie (otwarcie zaworu, start pompy) używaj `millis()`; inaczej różnica bez znaku przekręca się (błąd limitu 30 min w nawadnianiu 3.6R, złapany przez `tests/sketch_host`). Czas z `millis()` (zmienne, stałe, parametry) zawsze w `uint32_t`, nie `unsigned long`: na komputerze `unsigned long` ma 64 bity i test przepełnienia `millis()` niczego by nie sprawdził (#72, #75).
 
 ## Testy
 
@@ -103,3 +107,8 @@ bash tests/sketch_host/run.sh
 wykrywa błędy „`now` z początku obiegu kontra `millis()`”) i przełom (start 40 s przed przepełnieniem `millis()`), oraz scenariusze
 awarii (`driver_<sterownik>.cpp`: utrata brokera i Wi-Fi, reset awaryjny, błędne polecenia). Czas w szkicach trzymamy w `uint32_t`:
 `unsigned long` ma na komputerze 64 bity i przełom nie byłby sprawdzony. CI powtarza testy z sanitizerami (`EXTRA_FLAGS`).
+
+Obowiązkowo: wszystkie trzy tryby czasu przechodzą, a przed PR do `main` także z sanitizerami
+(`EXTRA_FLAGS="-fsanitize=address,undefined" UBSAN_OPTIONS=halt_on_error=1 ASAN_OPTIONS=detect_leaks=0`, oba skrypty `run.sh`).
+Nowy szkic dostaje własny `driver_<sterownik>.cpp` ze scenariuszami (awaria każdego czujnika, brak brokera i Wi-Fi, niepoprawne
+polecenia), nie tylko przebieg podstawowy.
