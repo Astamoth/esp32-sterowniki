@@ -61,6 +61,8 @@ struct EspClass {
   uint32_t getFreeHeap();
   uint32_t getMinFreeHeap();
   uint32_t getMaxAllocHeap();
+  void restart();   // atrapa: tylko licznik g_restarts (#73)
 };
 extern EspClass ESP;
 extern uint32_t g_freeHeap, g_minHeap, g_maxAlloc;
+extern int g_restarts;

@@ -7,7 +7,8 @@
 //   bo firmware z LovyanGFX i Wi-Fi jest wiekszy od domyslnej partycji.
 // Wymaga biblioteki CcSecrets (wspolny plik z haslami: Dokumenty/Arduino/libraries/CcSecrets/src/CcSecrets.h).
 //
-// 1.5R: ControllerCore 1.7.0; stan pompy publikowany co PUMP_PUBLISH_MS liczone od millis() (#71).
+// 1.5R: ControllerCore 1.7.0; stan pompy publikowany co PUMP_PUBLISH_MS liczone od millis() (#71);
+//   polecenia konsoli czujniki i czujnik_zasilania (#73).
 // 1.4R (#27, #63): ControllerCore 1.6.0 (CcApp, wspolny schemat). Tematy: stan co/<klucz>, polecenie co/<klucz>/set,
 //   diagnostyka co/diagnostics/<klucz>; unique_id esp32_co_<klucz>. Zmienione: co/pompa_reczne (bylo co/state/reczne,
 //   co/cmd/reczne), co/nastawa (co/state/nastawa, co/cmd/nastawa), co/pompa_powod (co/pompa/powod). Konsola: Serial albo co/konsola.
@@ -32,6 +33,9 @@
 //     wystarczy zrestartowac sterownik (przycisk EN lub OTA).
 //   * Dwa czujniki przy pierwszym uruchomieniu (brak zapisanego adresu) = nie wiadomo, ktory jest zasilaniem:
 //     SENSOR_FAIL (pompa ON). Podlacz wtedy tylko czujnik zasilania i zrestartuj.
+//   * WYMIANA czujnika zasilania (#73, konsola: Serial albo co/konsola): "czujniki" = lista z magistrali (adres, temperatura,
+//     rola), "czujnik_zasilania <adres> tak" = zapis nowego adresu i restart, "czujnik_zasilania zapomnij tak" = skasowanie
+//     adresu i restart (dalej przypisanie automatyczne). Przed restartem zapis nastawy i licznika postoju.
 // =====================================================
 
 #include <ControllerCore.h>
@@ -98,6 +102,7 @@ constexpr uint32_t SENSOR_PUBLISH_MS = 5000UL;                 // publikacja pom
 constexpr uint32_t PUMP_PUBLISH_MS = 60000UL;                  // cykliczna publikacja stanu pompy
 // Diagnostyka do HA i log co 5 min: CcApp (CcAppConfig::diagnosticsIntervalMs).
 constexpr uint32_t SUPPLY_RESCAN_MS = 30000UL;                 // ponawianie przypisania czujnika zasilania
+constexpr uint32_t SERVICE_RESTART_DELAY_MS = 1000UL;          // #73: restart po poleceniu czujnik_zasilania (odpowiedz konsoli zdazy wyjsc)
 constexpr int32_t SETPOINT_DEFAULT = 300, SETPOINT_MIN = 200, SETPOINT_MAX = 400;   // 0,1 C
 
 // Progi self-diagnostyki (poczatkowe dla C6; po kilku dniach dostroj do wykresow heap z HA).
@@ -161,6 +166,11 @@ bool backlightOn = true;
 int supplyIdx = -1, returnIdx = -1;
 bool supplyAssigned = false, returnPresent = false, supplyAmbiguous = false;
 uint8_t supplyRom[8] = {0};
+uint8_t returnRom[8] = {0};
+int8_t foundIdx[CcDs18b20::MaxSensors * 2];    // #73: indeks w ds dla czujnikow z ostatniego wyszukiwania (-1 = bez odczytu)
+bool foundRegistered = false;
+bool restartPending = false;                     // #73: restart serwisowy po zmianie adresu czujnika zasilania
+uint32_t restartRequestedAt = 0;
 char supplyRomText[28] = "NONE";
 
 uint32_t lastSensorPublish = 0, lastPumpPublish = 0, lastSupplyScan = 0;
@@ -222,12 +232,129 @@ void assignReturn() {
     if (rom && !romEquals(rom, supplyRom)) {
       returnIdx = ds.addSensor(rom);
       returnPresent = returnIdx >= 0;
+      memcpy(returnRom, rom, 8);
       char t[28]; CcDs18b20::formatRom(rom, t, sizeof(t));
       CC_LOG("[CZUJNIK] Powrot: %s\n", t);
       return;
     }
   }
   CC_LOG("[CZUJNIK] Czujnik powrotu: brak (zaslepka).\n");
+}
+
+// #73: pozostale czujniki z ostatniego wyszukiwania dostaja odczyt tylko do podgladu w poleceniu "czujniki"
+// (np. nowy czujnik zasilania po wymianie). Nie wplywaja na sterowanie. Raz, bo addSensor tylko dopisuje.
+void registerFound() {
+  if (foundRegistered) return;
+  foundRegistered = true;
+  for (int i = 0; i < ds.foundCount() && i < (int)sizeof(foundIdx); i++) {
+    const uint8_t* rom = ds.foundRom(i);
+    if (supplyAssigned && romEquals(rom, supplyRom)) foundIdx[i] = (int8_t)supplyIdx;
+    else if (returnPresent && romEquals(rom, returnRom)) foundIdx[i] = (int8_t)returnIdx;
+    else foundIdx[i] = (int8_t)ds.addSensor(rom);   // -1, gdy brak miejsca
+  }
+}
+
+// =====================================================
+// KONSOLA (#73): wymiana czujnika zasilania bez kasowania NVS z komputera
+// =====================================================
+// Adres "28:FF:01:..." (separator ':' lub '-' albo bez), rodzina 0x28 i poprawne CRC.
+static bool parseRom(const char* text, uint8_t* rom) {
+  int n = 0, nib = -1;
+  for (const char* c = text; *c; c++) {
+    int v;
+    if (*c >= '0' && *c <= '9') v = *c - '0';
+    else if (*c >= 'a' && *c <= 'f') v = *c - 'a' + 10;
+    else if (*c >= 'A' && *c <= 'F') v = *c - 'A' + 10;
+    else if (*c == ':' || *c == '-') continue;
+    else return false;
+    if (nib < 0) { nib = v; continue; }
+    if (n >= 8) return false;
+    rom[n++] = (uint8_t)(nib << 4 | v);
+    nib = -1;
+  }
+  return n == 8 && nib < 0 && rom[0] == 0x28 && CcOneWireBus::crc8(rom, 7) == rom[7];
+}
+
+static int foundIndexOf(const uint8_t* rom) {
+  for (int i = 0; i < ds.foundCount(); i++)
+    if (romEquals(ds.foundRom(i), rom)) return i;
+  return -1;
+}
+
+void requestServiceRestart(const CcConsole::ReplyFn& reply) {
+  reply("restart sterownika za 1 s (pompa OFF do pierwszego odczytu, nastawa i postoj zachowane)");
+  restartPending = true;
+  restartRequestedAt = millis();
+}
+
+void serviceRestart() {
+  restartPending = false;
+  settings.flush();
+  idleCounter.flush();
+  CC_LOG("[CZUJNIK] Restart serwisowy (zmiana czujnika zasilania).\n");
+  ESP.restart();
+}
+
+bool consoleCommand(const char* cmd, const char* args, const CcConsole::ReplyFn& reply) {
+  char line[80], rom[28];
+  if (strcmp(cmd, "czujniki") == 0) {
+    uint8_t saved[8];
+    bool haveSaved = loadSupplyRom(saved);
+    if (haveSaved) CcDs18b20::formatRom(saved, rom, sizeof(rom)); else snprintf(rom, sizeof(rom), "brak");
+    snprintf(line, sizeof(line), "czujniki: %d na magistrali (od startu), zapisany adres zasilania: %s", ds.foundCount(), rom);
+    reply(line);
+    for (int i = 0; i < ds.foundCount(); i++) {
+      const uint8_t* r = ds.foundRom(i);
+      int idx = i < (int)sizeof(foundIdx) && foundRegistered ? foundIdx[i] : -1;
+      const char* role = (supplyAssigned && romEquals(r, supplyRom)) ? "zasilanie"
+                       : (returnPresent && romEquals(r, returnRom)) ? "powrot" : "nieprzypisany";
+      CcDs18b20::formatRom(r, rom, sizeof(rom));
+      if (idx >= 0 && ds.valid(idx)) snprintf(line, sizeof(line), "%s: %.1f C, %s", rom, (double)ds.value(idx), role);
+      else snprintf(line, sizeof(line), "%s: brak odczytu, %s", rom, role);
+      reply(line);
+    }
+    if (haveSaved && foundIndexOf(saved) < 0) {
+      CcDs18b20::formatRom(saved, rom, sizeof(rom));
+      snprintf(line, sizeof(line), "%s: brak na magistrali, zasilanie (zapisany)", rom);
+      reply(line);
+    }
+    return true;
+  }
+  if (strcmp(cmd, "czujnik_zasilania") == 0) {
+    char a[64], *word2 = nullptr;
+    snprintf(a, sizeof(a), "%s", args ? args : "");
+    char* sp = strchr(a, ' ');
+    if (sp) { *sp = '\0'; word2 = sp + 1; while (*word2 == ' ') word2++; }
+    bool confirmed = word2 && strcmp(word2, "tak") == 0;
+    if (!a[0] || !confirmed) {
+      reply("czujnik_zasilania: wyslij \"czujnik_zasilania <adres> tak\" albo \"czujnik_zasilania zapomnij tak\" (adresy: czujniki)");
+      return true;
+    }
+    if (strcmp(a, "zapomnij") == 0) {
+      Preferences p;
+      if (p.begin("co", false)) { p.remove("sup_rom"); p.end(); }
+      CC_LOG("[CZUJNIK] Zapomniano adres czujnika zasilania.\n");
+      reply("czujnik_zasilania: zapomniany; po restarcie przypisanie automatyczne, gdy na magistrali jest dokladnie jeden czujnik");
+      requestServiceRestart(reply);
+      return true;
+    }
+    uint8_t r[8];
+    if (!parseRom(a, r)) { reply("czujnik_zasilania: niepoprawny adres (oczekiwano 28:XX:XX:XX:XX:XX:XX:XX z poprawnym CRC)"); return true; }
+    if (foundIndexOf(r) < 0) { reply("czujnik_zasilania: adresu nie ma na magistrali (lista: czujniki)"); return true; }
+    if (supplyAssigned && romEquals(r, supplyRom)) { reply("czujnik_zasilania: to juz jest czujnik zasilania"); return true; }
+    saveSupplyRom(r);
+    CcDs18b20::formatRom(r, rom, sizeof(rom));
+    CC_LOG("[CZUJNIK] Nowy adres czujnika zasilania: %s\n", rom);
+    snprintf(line, sizeof(line), "czujnik_zasilania: zapisano %s", rom);
+    reply(line);
+    requestServiceRestart(reply);
+    return true;
+  }
+  if (strcmp(cmd, "pomoc") == 0 || strcmp(cmd, "help") == 0) {
+    reply("co: czujniki | czujnik_zasilania <adres> tak | czujnik_zasilania zapomnij tak");
+    return false;   // dalej lista polecen wbudowanych
+  }
+  return false;
 }
 
 const char* supplyStatus() {
@@ -435,6 +562,7 @@ void setup() {
   ds.begin(bus);
   assignSupply();
   assignReturn();
+  registerFound();
   lastSupplyScan = millis();
   ccWatchdog.feed();
 
@@ -461,6 +589,7 @@ void setup() {
   app.onDiscovery(publishDiscovery);
   app.onSessionReady(onSessionReady);
   app.onDiagnosticsLog(logDiagnostics);
+  app.console.onCommand(consoleCommand);   // #73: czujniki, czujnik_zasilania
 
   CC_LOG("[START] Inicjalizacja zakonczona.\n");
 }
@@ -473,7 +602,7 @@ void loop() {
   if (!supplyAssigned && now - lastSupplyScan >= SUPPLY_RESCAN_MS) {   // czujnik zasilania podlaczony pozniej
     lastSupplyScan = now;
     assignSupply();
-    if (supplyAssigned) assignReturn();
+    if (supplyAssigned) { assignReturn(); registerFound(); }
   }
   ds.loop(now);
   if (supplyAssigned && !ds.failed(supplyIdx)) {
@@ -517,5 +646,6 @@ void loop() {
 
   // Diagnostyka co 5 min, RSSI, koniec pomiaru petli (bez OTA), "Problem sterownika", watchdog.
   app.loopEnd();
+  if (restartPending && millis() - restartRequestedAt >= SERVICE_RESTART_DELAY_MS) serviceRestart();   // #73
   delay(5);
 }

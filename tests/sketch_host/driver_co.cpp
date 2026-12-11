@@ -49,6 +49,42 @@ int main() {
   shRunMs(60000);
   SH_CHECK(app.ready(), "sesja niegotowa po powrocie Wi-Fi");
 
+  // #73: konsola czujnikow (atrapa 1-Wire bez czujnikow)
+  size_t from = g_mqttLog.size();
+  auto replied = [&](const std::string& text) {
+    for (size_t i = from; i < g_mqttLog.size(); i++)
+      if (g_mqttLog[i].rfind("PUB\tco/konsola/odp\t", 0) == 0 && g_mqttLog[i].find(text) != std::string::npos) return true;
+    return false;
+  };
+  shDeliver("co/konsola", "czujniki"); shRunMs(500);
+  SH_CHECK(replied("czujniki: 0 na magistrali"), "czujniki: brak listy");
+  shDeliver("co/konsola", "czujnik_zasilania 28:FF:01:02:03:04:05:06"); shRunMs(500);
+  SH_CHECK(replied("wyslij \"czujnik_zasilania <adres> tak\""), "czujnik_zasilania bez tak: brak podpowiedzi");
+  shDeliver("co/konsola", "czujnik_zasilania 28:zz tak"); shRunMs(500);
+  SH_CHECK(replied("niepoprawny adres"), "czujnik_zasilania: bledny adres przyjety");
+  uint8_t rom[8] = {0x28, 0xFF, 0x01, 0x02, 0x03, 0x04, 0x05, 0};
+  rom[7] = CcOneWireBus::crc8(rom, 7);
+  char cmd[64], romText[28];
+  CcDs18b20::formatRom(rom, romText, sizeof(romText));
+  snprintf(cmd, sizeof(cmd), "czujnik_zasilania %s tak", romText);
+  shDeliver("co/konsola", cmd); shRunMs(2000);
+  SH_CHECK(replied("adresu nie ma na magistrali"), "czujnik_zasilania: adres spoza magistrali przyjety");
+  SH_CHECK(g_restarts == 0 && Preferences::bytes.count("co/sup_rom") == 0, "adres spoza magistrali zapisany albo restart");
+  Preferences::bytes["co/sup_rom"].assign(rom, rom + 8);   // jak po wczesniejszym przypisaniu
+  shDeliver("co/konsola", "czujniki"); shRunMs(500);
+  SH_CHECK(replied("brak na magistrali, zasilanie (zapisany)"), "czujniki: brak zapisanego adresu na liscie");
+  int w = Preferences::writes;
+  shDeliver("co/konsola", "czujnik_zasilania zapomnij tak"); shRunMs(500);
+  SH_CHECK(replied("restart sterownika za 1 s") && g_restarts == 0, "zapomnij: brak zapowiedzi restartu albo restart od razu");
+  SH_CHECK(Preferences::bytes.count("co/sup_rom") == 0, "zapomnij: adres nie skasowany");
+  shRunMs(1500);
+  SH_CHECK(g_restarts == 1, "zapomnij: brak restartu po 1 s");
+  SH_CHECK(Preferences::writes > w, "zapomnij: brak zapisu do NVS");
+  shRunMs(5000);
+  SH_CHECK(g_restarts == 1, "restart powtorzony");
+  shDeliver("co/konsola", "pomoc"); shRunMs(500);
+  SH_CHECK(replied("co: czujniki | czujnik_zasilania") && replied("polecenia: encje"), "pomoc bez polecen CO albo wbudowanych");
+
   if (g_shFails) return 1;
   printf("scenariusze CO OK\n");
   return 0;
