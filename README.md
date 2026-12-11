@@ -103,24 +103,30 @@ rozbieżności obowiązuje README, a rozbieżność poprawiamy w obu miejscach.
 - `main` = wersja sprawdzona na sprzęcie. Zmiany trafiają do `main` tylko pull requestem z gałęzi wydania (niżej). Scala tylko właściciel repozytorium. Ochrona `main` w ustawieniach GitHuba (wymagany PR i zielone CI) jest po stronie właściciela; w prywatnym repozytorium na planie Free GitHub jej nie egzekwuje, więc obowiązuje sama zasada.
 - Zmiany robione w Arduino IDE zapisuj commitem (GitHub Desktop albo VS Code) i wypychaj na gałąź, zanim poprosisz o dalszą pracę nad tym samym plikiem.
 - Przed pracą nad plikiem pobierz najnowszą wersję (`git pull`).
-- Każdy pull request uruchamia testy biblioteki i logiki pompy (GitHub Actions, `.github/workflows/tests.yml`).
+- Każdy pull request uruchamia testy biblioteki, logiki sterowania i szkiców (GitHub Actions, `.github/workflows/tests.yml`).
 - **Backlog to GitHub Issues.** Każda zmiana w firmware lub w bibliotece ControllerCore ma swój ticket. Ustalenia (zakres, decyzje, kryterium zamknięcia) zapisujemy w tickecie **przed** rozpoczęciem kodowania.
 - **Przepływ zmiany (przy naszej skali bez gałęzi na ticket):** ticket z ustaleniami → commity bezpośrednio na **gałęzi wydania** (`wydanie/co-1.3`, `wydanie/core-1.5`, …), każdy z numerem ticketu w opisie (np. `CO 1.3R: trend zasilania (#52)`) → testy na komputerze z sanitizerami → przegląd całego diffu (niżej) → test na sprzęcie → jeden PR gałęzi wydania do `main` z `Closes #…` dla wszystkich ticketów paczki.
-- **Gałąź wydania** to paczka do testów: powstaje z `main`, ma podniesiony numer wersji (`FW_VERSION` / `CC_VERSION`) i zbiera zmiany z kamienia milowego o tej nazwie. Wgrywasz ją na sprzęt, przełączając gałąź w GitHub Desktop. `main` zostaje wersją sprawdzoną na sprzęcie. Testy CI uruchamiają się przy każdym pushu na `wydanie/*`.
+- **Gałąź wydania** to paczka do testów: powstaje z `main`, ma podniesiony numer wersji (`FW_VERSION` / `CC_VERSION`) i zbiera zmiany z kamienia milowego o tej nazwie. Wgrywasz ją na sprzęt, przełączając gałąź w GitHub Desktop. `main` zostaje wersją sprawdzoną na sprzęcie. Testy CI uruchamiają się przy każdym pushu na `wydanie/*`. Razem z gałęzią powstaje ticket wydania (niżej, „Przegląd zmian i architektura”).
 - Scalenie gałęzi wydania do `main` zamyka tickety, a tag powstaje automatycznie z wersji w kodzie (`.github/workflows/tagi.yml`).
 - Zmiany samej dokumentacji (README, indeks backlogu, `docs/`, w tym automatyzacje HA w YAML) nie wymagają ticketu ani gałęzi wydania; jeśli trwa wydanie, mogą iść na jego gałąź.
 - **Każdy szkic przechodzi `bash tests/sketch_host/run.sh` przed pushem** (kompilacja i przebieg z atrapami: tematy, encje, polecenia, konsola). To jedyne sprawdzenie pełnego szkicu bez ESP32; nie zastępuje kompilacji w Arduino IDE.
 - **Zmiana tematów MQTT lub `unique_id`** = w tej samej paczce wpis w instrukcji migracji (`docs/migracja_*.md`: mapowanie i sprzątanie HA) i aktualizacja automatyzacji HA. Stare urządzenie usuwamy w HA **przed** wgraniem (czyste ID encji bez `_2`).
 - **Repozytorium jest publiczne:** poza hasłami (sekcja wyżej) nie trafiają tu dane osobiste ani adresy: nazwy telefonów w usługach `notify`, e-maile, publiczne adresy IP i domeny. W `docs/` i YAML-ach HA tylko placeholdery (np. `notify.mobile_app_TWOJ_TELEFON`).
 - **Każda zmiana szkicu na gałęzi wydania podnosi jego `FW_VERSION`** (raz na wydanie) i dodaje linijkę w nagłówku szkicu (`// 5.7R (#75): …`). Bez nowej wersji tag się nie utworzy (istniejących tagów workflow nie nadpisuje).
-- **CI z minimalnymi uprawnieniami:** workflow dostaje tylko potrzebne prawa (`permissions: contents: read`; zapis tylko w workflow tagów).
+- **CI z minimalnymi uprawnieniami:** workflow dostaje tylko potrzebne prawa (`permissions: contents: read`; zapis tylko tam, gdzie jest celem workflow: tagi w `tagi.yml`, ticket wydania w `ticket_wydania.yml`).
 - **Czynności serwisowe przez konsolę**, nie przez kod jednorazowy przy starcie (np. usuwanie encji, zerowanie liczników). Polecenia nieodwracalne wymagają słowa `tak`.
 
 ## Przegląd zmian i architektura
 
-- **Przegląd przed PR do `main`:** zanim gałąź wydania pójdzie pull requestem do `main`, cały jej diff względem `main` przechodzi osobny przegląd, robiony nie przez autora kodu (osobna sesja lub osoba). Uwagi dzielimy na **blokujące** (bezpieczeństwo, błąd) i **do poprawy** (styl, duplikacja). Poprawki wchodzą na gałąź wydania, a opis PR zawiera listę uwag i co z każdą zrobiono. Ostatnim recenzentem jest właściciel repozytorium: scala po teście na sprzęcie.
+- **Przegląd przed PR do `main`:** zanim gałąź wydania pójdzie pull requestem do `main`, jej diff przechodzi osobny przegląd, robiony nie przez autora kodu (osobna sesja lub osoba). Poprawki wchodzą na gałąź wydania, a opis PR zawiera listę uwag i co z każdą zrobiono. Ostatnim recenzentem jest właściciel repozytorium: scala po teście na sprzęcie.
+  - *Zakres:* cały diff gałęzi wydania względem `main` (`main...wydanie/X`), także dokumentacja i gałęzie scalone do gałęzi wydania. Dokumentację (README, `docs/`, YAML HA) sprawdzamy tylko pod kątem zgodności z kodem i braku danych osobistych.
+  - *Testy:* recenzent obowiązkowo uruchamia komendy z sekcji „Testy”, bez sanitizerów i z sanitizerami (flagi jak w CI), i podaje wynik w komentarzu.
+  - *Rodzaje uwag:* **blokująca** to uwaga, której skutkiem może być złe sterowanie (pompy, zawory, stan po resecie), utrata danych (np. nastaw, liczników), luka bezpieczeństwa albo ujawnienie danych (hasła, dane osobiste). Pozostałe, także błąd o małym skutku, styl i duplikacja, są **do poprawy**. Recenzent przy każdej uwadze opisuje skutek; właściciel może podnieść uwagę do blokującej.
   - *Kolejność:* przegląd odbywa się **przed testem na sprzęcie**, po przejściu testów na komputerze z sanitizerami. Poprawki z przeglądu wchodzą na gałąź wydania, recenzent sprawdza zamknięcie uwag blokujących i dopiero wtedy właściciel wgrywa paczkę i testuje. Jeśli test na sprzęcie wymusi dalsze zmiany, recenzent przegląda tylko nowy fragment diffu.
-  - *Gdzie uwagi:* jeden komentarz recenzenta w tickecie wydania. Każda uwaga ma rodzaj (blokująca / do poprawy), plik i linię, a potem status: poprawiona, odrzucona z uzasadnieniem albo odłożona. Gdy wydanie nie ma zbiorczego ticketu, recenzent zakłada ticket „Recenzja wydania X”. Uwaga, która jest osobnym większym problemem, dostaje własny ticket z odnośnikiem w komentarzu.
+  - *Ticket wydania:* ticket „Wydanie X” powstaje automatycznie przy utworzeniu gałęzi `wydanie/X` (`.github/workflows/ticket_wydania.yml`, treść z szablonu `.github/ISSUE_TEMPLATE/wydanie.md`). Zbiera ustalenia dotyczące całego wydania (wersje, kolejność wgrania, co testujemy na sprzęcie) i uwagi z przeglądu. Jeśli nie powstał (np. gałąź utworzona, zanim workflow trafił do `main`), zakładamy go ręcznie z szablonu „Wydanie”.
+  - *Gdzie uwagi:* jeden komentarz recenzenta w tickecie wydania na każdy przegląd (pierwszy obejmuje cały diff, kolejne tylko nowe fragmenty). Każda uwaga ma rodzaj (blokująca / do poprawy), skutek, plik i linię oraz pole „status”. Uwaga, która jest osobnym większym problemem, dostaje własny ticket z odnośnikiem w komentarzu.
+  - *Statusy uwag:* aktualizuje autor poprawki, edytując komentarz recenzenta: w polu „status” wpisuje „poprawiona w `<commit>`”, „odrzucona” z uzasadnieniem (tylko uwaga do poprawy, zob. spór niżej) albo „odłożona” z numerem ticketu. Szerszy opis poprawek może dać w osobnym komentarzu. Recenzent przy kolejnym przeglądzie potwierdza zamknięcie uwag blokujących (w swoim komentarzu z tego przeglądu i dopiskiem przy statusie).
+  - *Spór autora z recenzentem:* uwagę **do poprawy** autor może odrzucić z uzasadnieniem w komentarzu; recenzent ma jedną odpowiedź, a przy dalszej niezgodzie uwaga zostaje odrzucona, a spór jest opisany w opisie PR. Uwagi **blokującej** autor nie odrzuca sam: jeśli recenzent ją podtrzymuje, rozstrzyga właściciel repozytorium, któremu przedstawiamy obie racje z rekomendacją. Do decyzji kod nie idzie na sprzęt. Decyzję zapisujemy w komentarzu w tickecie wydania z datą.
   - *Refaktor z przeglądu:* o tym, czy wchodzi do bieżącego wydania, decyduje to, czy **zwiększa zakres testów na sprzęcie**. Jeśli nie zwiększa (zachowanie potwierdzają testy na komputerze), można go zrobić od razu na gałęzi wydania. Jeśli zwiększa, decyzję podejmuje właściciel: realizujemy od razu albo zapisujemy jako ticket w backlogu na kolejne wydanie. W obu przypadkach obowiązują zasady refaktoru i dużych zmian niżej.
 - **Checklista przeglądu:**
   1. *Przejrzystość:* jedna odpowiedzialność na funkcję i klasę, nazwy mówiące, logika decyzyjna oddzielona od sprzętu i testowalna na komputerze, brak magicznych liczb poza stałymi na górze szkicu.
@@ -139,7 +145,7 @@ rozbieżności obowiązuje README, a rozbieżność poprawiamy w obu miejscach.
      - **YAGNI:** ControllerCore rozbudowujemy, gdy tego samego potrzebują co najmniej dwa sterowniki; wcześniej kod zostaje w szkicu.
 - **Patrzymy na całość:** przed zmianą lub dodaniem funkcji w firmware sprawdzamy pozostałe sterowniki i ControllerCore: czy to już nie istnieje i czy nie nadaje się do uspójnienia lub przeniesienia do biblioteki. Wynik zapisujemy w tickecie przed kodowaniem. Przeniesienie do biblioteki to osobny, duży ticket do zatwierdzenia; do tego czasu zmiana zostaje w szkicu z adnotacją w tickecie.
 - **Refaktor nie jest celem samym w sobie.** Domyślnie go nie robimy. Najpierw opisujemy implikacje (ryzyko, wpływ na inne sterowniki, koszt testu na sprzęcie) i konkretną korzyść (np. nowy sterownik bez kopiowania kodu, prostsze testy, mniej miejsc do zmiany). Refaktor ma komentarz w tickecie (co, dlaczego, co ma się nie zmienić) albo osobny ticket, zapisany przed kodowaniem, i osobny commit z numerem ticketu. Refaktor nie zmienia zachowania: dowodzą tego testy na komputerze, a czego nie da się tak sprawdzić, wymaga testu na sprzęcie.
-- **Duże zmiany zatwierdza właściciel w tickecie przed kodowaniem:** struktura biblioteki, logika sterowania, publiczne API, wszystko, co dotyka pompy lub zaworów. Mały, bezpieczny porządek (nazwa, stała, duplikat) w zakresie ticketu można zrobić od razu, jeśli potwierdzają go testy na komputerze.
+- **Duże zmiany zatwierdza właściciel w tickecie przed kodowaniem:** struktura biblioteki, logika sterowania, publiczne API, wszystko, co dotyka pompy lub zaworów. Zatwierdzenie to zwykły komentarz właściciela w tickecie, bez zaznaczania pól. Właściciel może też zatwierdzić zakres w sesji, która przygotowała ticket: wtedy ta sesja odnotowuje to w tickecie z datą i cytatem. Bez śladu zatwierdzenia w tickecie duża zmiana nie startuje. Mały, bezpieczny porządek (nazwa, stała, duplikat) w zakresie ticketu można zrobić od razu, jeśli potwierdzają go testy na komputerze.
 
 ## Zasady techniczne (szkice na ControllerCore)
 
@@ -157,18 +163,28 @@ rozbieżności obowiązuje README, a rozbieżność poprawiamy w obu miejscach.
 
 ```
 bash libraries/ControllerCore/extras/host_test/run.sh
-g++ -std=c++17 -I firmware/esp32_co_controller tests/co_pump_logic/test_CoPumpLogic.cpp -o /tmp/t && /tmp/t
-g++ -std=c++17 -I firmware/esp32_pool_controller tests/pool_solar_logic/test_PoolSolarLogic.cpp -o /tmp/t && /tmp/t
-g++ -std=c++17 -I firmware/esp32_szambo_controller tests/szambo_level/test_SzamboLevel.cpp -o /tmp/t && /tmp/t
+bash tests/run_logic.sh
 bash tests/sketch_host/run.sh
 ```
+
+`tests/run_logic.sh` kompiluje i uruchamia testy czystej logiki (CO: pompa, trend, obecność; basen; szambo); CI używa tego samego
+skryptu, więc lista testów jest w jednym miejscu.
 
 `tests/sketch_host` uruchamia każdy szkic w trzech trybach czasu atrapy: czas stały w obiegu, czas płynący (każde `millis()` +1 ms,
 wykrywa błędy „`now` z początku obiegu kontra `millis()`”) i przełom (start 40 s przed przepełnieniem `millis()`), oraz scenariusze
 awarii (`driver_<sterownik>.cpp`: utrata brokera i Wi-Fi, reset awaryjny, błędne polecenia). Czas w szkicach trzymamy w `uint32_t`:
-`unsigned long` ma na komputerze 64 bity i przełom nie byłby sprawdzony. CI powtarza testy z sanitizerami (`EXTRA_FLAGS`).
+`unsigned long` ma na komputerze 64 bity i przełom nie byłby sprawdzony.
 
-Obowiązkowo: wszystkie trzy tryby czasu przechodzą, a przed PR do `main` także z sanitizerami
-(`EXTRA_FLAGS="-fsanitize=address,undefined" UBSAN_OPTIONS=halt_on_error=1 ASAN_OPTIONS=detect_leaks=0`, oba skrypty `run.sh`).
+Z sanitizerami (te same flagi i komendy co w kroku „Sanitizery” w `.github/workflows/tests.yml`; zmieniamy je w obu miejscach naraz):
+
+```
+export EXTRA_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -g"
+export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 ASAN_OPTIONS=detect_leaks=0 OUT=/tmp/sketch_host_asan
+bash libraries/ControllerCore/extras/host_test/run.sh
+bash tests/run_logic.sh
+bash tests/sketch_host/run.sh
+```
+
+Obowiązkowo: wszystkie trzy tryby czasu przechodzą, a przed PR do `main` i w każdym przeglądzie także wszystkie trzy skrypty z sanitizerami.
 Nowy szkic dostaje własny `driver_<sterownik>.cpp` ze scenariuszami (awaria każdego czujnika, brak brokera i Wi-Fi, niepoprawne
 polecenia), nie tylko przebieg podstawowy.

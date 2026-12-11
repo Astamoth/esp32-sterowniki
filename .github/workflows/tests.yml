@@ -15,25 +15,12 @@ jobs:
       - uses: actions/checkout@v5
       - name: Testy biblioteki ControllerCore (na komputerze)
         run: bash libraries/ControllerCore/extras/host_test/run.sh
-      - name: Test logiki pompy CO
-        run: |
-          g++ -std=c++17 -Wall -Wextra -I firmware/esp32_co_controller tests/co_pump_logic/test_CoPumpLogic.cpp -o /tmp/co_logic_test
-          /tmp/co_logic_test
-          g++ -std=c++17 -Wall -Wextra -I firmware/esp32_co_controller tests/co_pump_logic/test_CoTrend.cpp -o /tmp/co_trend_test
-          /tmp/co_trend_test
-          g++ -std=c++17 -Wall -Wextra -I firmware/esp32_co_controller tests/co_pump_logic/test_CoPresence.cpp -o /tmp/co_presence_test
-          /tmp/co_presence_test
-      - name: Test automatyki pompy kolektora (pool)
-        run: |
-          g++ -std=c++17 -Wall -Wextra -I firmware/esp32_pool_controller tests/pool_solar_logic/test_PoolSolarLogic.cpp -o /tmp/pool_solar_test
-          /tmp/pool_solar_test
-      - name: Test logiki pomiaru poziomu szamba
-        run: |
-          g++ -std=c++17 -Wall -Wextra -I firmware/esp32_szambo_controller tests/szambo_level/test_SzamboLevel.cpp -o /tmp/szambo_level_test
-          /tmp/szambo_level_test
+      - name: Testy logiki sterowania (CO, basen, szambo)
+        run: bash tests/run_logic.sh
       - name: Przebieg szkicow na komputerze (atrapy; schemat tematow i encji, scenariusze awarii, trzy tryby czasu)
         run: bash tests/sketch_host/run.sh
-      - name: Sanitizery (adresy i niezdefiniowane zachowanie) - biblioteka i szkice
+      # Te same flagi i komendy podaje README (sekcja "Testy"); zmieniaj w obu miejscach.
+      - name: Sanitizery (adresy i niezdefiniowane zachowanie) - biblioteka, logika i szkice
         env:
           EXTRA_FLAGS: -fsanitize=address,undefined -fno-omit-frame-pointer -g
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
@@ -41,6 +28,7 @@ jobs:
           OUT: /tmp/sketch_host_asan
         run: |
           bash libraries/ControllerCore/extras/host_test/run.sh
+          bash tests/run_logic.sh
           bash tests/sketch_host/run.sh
       - name: Budowanie paczek ZIP
         run: tools/build_zips.sh
