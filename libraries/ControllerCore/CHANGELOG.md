@@ -16,7 +16,11 @@ wystarczy przebudowa z nową biblioteką.
 - #74: `CcSelfDiag::setHeldFlag(flaga, on)` i flaga `NoWdt` („NO_WDT”): trzymana poza `update()`, wchodzi do `active()`, `mask()`
   i `reasonText()`. `CcApp::begin()` ustawia ją, gdy watchdog nie wystartował, więc encja „Problem” w HA pokazuje brak watchdoga
   (np. po OTA z błędną konfiguracją). `CcWatchdog::begin()` zeruje `enabled()` przed próbą.
-- Testy: `test_v17` (w tym regresja #71 i #74). Atrapa `millis()` z opcjonalnym przyrostem na wywołanie (`g_millisTick`, #72);
+- #77: log „Discovery publish failed” (`CcHaDiscovery`, `CcDiagnostics`) podaje rozmiar wiadomości (temat + JSON + 7 B nagłówka),
+  do porównania z `CcMqttConfig::bufferSize`. Atrapa `PubSubClient` odrzuca publikację większą niż bufor z `setBufferSize()`
+  (domyślnie 256 B, jak w bibliotece), a `tests/sketch_host/check.py` sprawdza rozmiar każdego discovery (błąd ponad bufor,
+  ostrzeżenie ponad 90 %). Sterowanie bez zmian.
+- Testy: `test_v17` (w tym regresja #71, #74 i #77). Atrapa `millis()` z opcjonalnym przyrostem na wywołanie (`g_millisTick`, #72);
   `EXTRA_FLAGS` w `extras/host_test/run.sh` (np. sanitizery w CI).
 
 ## 1.6.0

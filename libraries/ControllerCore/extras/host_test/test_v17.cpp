@@ -161,6 +161,27 @@ int main() {
     CHECK(ccWatchdog.enabled() && !a.selfDiag.active());
   }
 
+  // #77: atrapa PubSubClient odrzuca publikacje wieksza niz bufor (jak na ESP32), discovery zwraca false
+  {
+    WiFiClient wc; PubSubClient pc(wc);
+    g_brokerUp = true; g_dropConn = false; g_failPublishContains.clear();
+    pc.connect("t", "", "", "t/status", 1, true, "offline");
+    CHECK(pc.publish("abc", "x"));                                  // domyslny bufor 256 B
+    std::string big(300, 'a');
+    CHECK(!pc.publish("abc", big.c_str()));
+    CHECK(g_mqttLog.back() == "DROP\tabc\t310\t256");
+    pc.setBufferSize(1024);
+    CHECK(pc.publish("abc", big.c_str()));
+    pc.setBufferSize(200);
+    CcDeviceInfo di; di.topicPrefix = "basen"; di.availabilityTopic = "basen/status"; di.deviceIdentifier = "esp32_basen";
+    CcHaDiscovery hd; hd.begin(di);
+    CcHaEntity e = CcHaDiscovery::entity("sensor", "temp_wody", "Temperatura wody");
+    CcPublishFn fn = [&](const char* t, const char* pl, bool r) { return pc.publish(t, pl, r); };
+    CHECK(!hd.publish(e, fn) && hd.recordCount() == 0);
+    pc.setBufferSize(1024);
+    CHECK(hd.publish(e, fn) && hd.recordCount() == 1);
+  }
+
   printf("%d OK, %d FAIL\n", g_pass, g_fail);
   return g_fail ? 1 : 0;
 }
