@@ -34,13 +34,7 @@ constexpr const char* FW_VERSION = "1.0R";
 // ===================================================================
 // Include jest bezwarunkowy: gdy biblioteki brakuje, kompilacja konczy sie bledem zamiast po cichu uzyc pustych danych.
 #include <CcSecrets.h>
-const char* WIFI_SSID     = CC_WIFI_SSID;
-const char* WIFI_PASSWORD = CC_WIFI_PASSWORD;
-const char* MQTT_SERVER   = CC_MQTT_SERVER;
-constexpr uint16_t MQTT_PORT = CC_MQTT_PORT;
-const char* MQTT_USER     = CC_MQTT_USER;
-const char* MQTT_PASSWORD = CC_MQTT_PASSWORD;
-const char* OTA_PASSWORD  = CC_OTA_PASSWORD;
+#include <CcSecretsConfig.h>   // ccConfigFromSecrets(cfg): Wi-Fi, MQTT, haslo OTA (ControllerCore 1.7.0)
 
 // ===================================================================
 // IDENTYFIKATORY URZADZENIA
@@ -83,7 +77,6 @@ constexpr uint8_t  FAIL_BLOCKS_LIMIT   = 6;                      // kolejne bled
 
 // ---------------- WATCHDOG / SELF-DIAGNOSTYKA ----------------
 constexpr uint32_t WDT_TIMEOUT_MS = 15000;
-constexpr int16_t  SELFDIAG_WEAK_RSSI_DBM = -80;   // WEAK_WIFI: RSSI ponizej przez 5 min = problem (0 = wylaczone)
 
 // ---------------- KLUCZE ENCJI ----------------
 const char* K_DISTANCE = "odleglosc";
@@ -336,19 +329,9 @@ void setup() {
   cfg.bootNamespace = "szambo";
   cfg.bootKey = "boots";
   cfg.watchdogMs = WDT_TIMEOUT_MS;
-  cfg.wifi.ssid = WIFI_SSID;
-  cfg.wifi.password = WIFI_PASSWORD;
-  cfg.wifi.reconnectIntervalMs = 30000;
-  cfg.wifi.fullRestartEvery = 5;
-  cfg.wifi.disableModemSleep = true;
+  ccConfigFromSecrets(cfg);   // Wi-Fi, MQTT i haslo OTA z CcSecrets; reszta Wi-Fi i WEAK_WIFI (-80 dBm) to domyslne biblioteki
   cfg.ota.hostname = OTA_HOSTNAME;
-  cfg.ota.password = OTA_PASSWORD;
-  cfg.selfDiag.weakRssiDbm = SELFDIAG_WEAK_RSSI_DBM;
-  cfg.mqtt.server = MQTT_SERVER;
-  cfg.mqtt.port = MQTT_PORT;
   cfg.mqtt.clientId = MQTT_CLIENT_ID;
-  cfg.mqtt.user = MQTT_USER;
-  cfg.mqtt.password = MQTT_PASSWORD;
 
   app.beginBoot(cfg);   // licznik startow (log z powodem resetu) i watchdog
   CC_LOG("[START] Zbiornik: glowica %.0f cm nad maksimum, wysokosc %.0f cm, %.1f m3. Pierwszy pomiar za %lu s.\n",

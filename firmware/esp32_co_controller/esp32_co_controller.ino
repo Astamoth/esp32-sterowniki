@@ -47,7 +47,6 @@
 constexpr const char* FW_VERSION = "1.5R";
 
 // WEAK_WIFI (ControllerCore 1.4): RSSI ponizej tej wartosci przez 5 min = "Problem sterownika" (0 = wylaczone).
-constexpr int16_t SELFDIAG_WEAK_RSSI_DBM = -80;
 
 // ===================================================================
 // WIFI / MQTT / OTA
@@ -55,13 +54,7 @@ constexpr int16_t SELFDIAG_WEAK_RSSI_DBM = -80;
 // Dane dostepowe z biblioteki CcSecrets (wspolny plik z haslami dla wszystkich kontrolerow, zob. templates/CcSecrets w repozytorium).
 // Uwaga: include musi byc bezwarunkowy (w #if __has_include IDE nie znajdzie biblioteki).
 #include <CcSecrets.h>
-const char* WIFI_SSID     = CC_WIFI_SSID;
-const char* WIFI_PASSWORD = CC_WIFI_PASSWORD;
-const char* MQTT_SERVER   = CC_MQTT_SERVER;
-constexpr uint16_t MQTT_PORT = CC_MQTT_PORT;
-const char* MQTT_USER     = CC_MQTT_USER;
-const char* MQTT_PASSWORD = CC_MQTT_PASSWORD;
-const char* OTA_PASSWORD  = CC_OTA_PASSWORD;
+#include <CcSecretsConfig.h>   // ccConfigFromSecrets(cfg): Wi-Fi, MQTT, haslo OTA (ControllerCore 1.7.0)
 
 // ===================================================================
 // IDENTYFIKATORY URZADZENIA
@@ -427,16 +420,9 @@ void setup() {
   cfg.bootNamespace = "co";
   cfg.bootKey = "boots";
   cfg.watchdogMs = WDT_TIMEOUT_MS;
-  cfg.wifi.ssid = WIFI_SSID;
-  cfg.wifi.password = WIFI_PASSWORD;
+  ccConfigFromSecrets(cfg);   // Wi-Fi, MQTT i haslo OTA z CcSecrets; reszta Wi-Fi i WEAK_WIFI (-80 dBm) to domyslne biblioteki
   cfg.ota.hostname = OTA_HOSTNAME;
-  cfg.ota.password = OTA_PASSWORD;
-  cfg.selfDiag.weakRssiDbm = SELFDIAG_WEAK_RSSI_DBM;
-  cfg.mqtt.server = MQTT_SERVER;
-  cfg.mqtt.port = MQTT_PORT;
   cfg.mqtt.clientId = MQTT_CLIENT_ID;
-  cfg.mqtt.user = MQTT_USER;
-  cfg.mqtt.password = MQTT_PASSWORD;
 
   app.beginBoot(cfg);   // licznik startow (log z powodem resetu) i watchdog
   CC_LOG("[START] Pompa OFF do pierwszego odczytu.\n");

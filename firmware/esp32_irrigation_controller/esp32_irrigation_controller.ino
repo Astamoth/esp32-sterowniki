@@ -37,13 +37,7 @@ constexpr const char* FW_VERSION = "3.7R";
 // Plik z haslami jest TYLKO na komputerze: Dokumenty/Arduino/libraries/CcSecrets/ (szablon: templates/CcSecrets w repozytorium).
 // Include jest bezwarunkowy: gdy biblioteki brakuje, kompilacja konczy sie bledem zamiast po cichu uzyc pustych danych.
 #include <CcSecrets.h>
-const char* WIFI_SSID     = CC_WIFI_SSID;
-const char* WIFI_PASSWORD = CC_WIFI_PASSWORD;
-const char* MQTT_SERVER   = CC_MQTT_SERVER;
-constexpr uint16_t MQTT_PORT = CC_MQTT_PORT;
-const char* MQTT_USER     = CC_MQTT_USER;
-const char* MQTT_PASSWORD = CC_MQTT_PASSWORD;
-const char* OTA_PASSWORD  = CC_OTA_PASSWORD;
+#include <CcSecretsConfig.h>   // ccConfigFromSecrets(cfg): Wi-Fi, MQTT, haslo OTA (ControllerCore 1.7.0)
 
 // ===================================================================
 // IDENTYFIKATORY URZADZENIA (inne w kazdym kontrolerze)
@@ -89,7 +83,6 @@ int valveCmd[RELAY_COUNT];      // indeks tematu polecenia kazdego zaworu (z app
 // petla ok. 55 ms, wyskoki do ok. 340-600 ms przy starcie i rozlaczeniu Wi-Fi.
 // Prog petli: nie nizej niz ok. 4 s, bo nieudane polaczenie z brokerem MQTT blokuje petle do ok. 3 s (limit polaczenia
 // TCP); WDT = 15 s, wiec 4 s jest nadal ponizej 1/3 WDT.
-constexpr int16_t  SELFDIAG_WEAK_RSSI_DBM  = -80;      // WEAK_WIFI: RSSI ponizej tego przez 5 min = problem (0 = wylaczone)
 // Pozostale progi self-diagnostyki: domyslne z biblioteki 1.4.0 (blok 70 kB, petla 4 s, wyciek 6 h / 2 kB).
 constexpr uint32_t SELFDIAG_HEAP_LOW_B      = 120000; // wolny heap ponizej = LOW_HEAP
 
@@ -359,20 +352,10 @@ void setup() {
   cfg.model = DEVICE_MODEL;
   cfg.swVersion = FW_VERSION;
   cfg.watchdogMs = WDT_TIMEOUT_MS;
-  cfg.wifi.ssid = WIFI_SSID;
-  cfg.wifi.password = WIFI_PASSWORD;
-  cfg.wifi.reconnectIntervalMs = 30000;  // proba co 30 s (jak w sterowniku basenu)
-  cfg.wifi.fullRestartEvery = 5;         // co 5. proba pelny restart radia
-  cfg.wifi.disableModemSleep = true;     // stabilniejszy MQTT
+  ccConfigFromSecrets(cfg);   // Wi-Fi, MQTT i haslo OTA z CcSecrets; reszta Wi-Fi i WEAK_WIFI (-80 dBm) to domyslne biblioteki
   cfg.ota.hostname = OTA_HOSTNAME;
-  cfg.ota.password = OTA_PASSWORD;
   cfg.selfDiag.heapLowBytes = SELFDIAG_HEAP_LOW_B;
-  cfg.selfDiag.weakRssiDbm = SELFDIAG_WEAK_RSSI_DBM;
-  cfg.mqtt.server = MQTT_SERVER;
-  cfg.mqtt.port = MQTT_PORT;
   cfg.mqtt.clientId = MQTT_CLIENT_ID;
-  cfg.mqtt.user = MQTT_USER;
-  cfg.mqtt.password = MQTT_PASSWORD;
 
   app.beginBoot(cfg);   // licznik startow (log z powodem resetu) i watchdog
 

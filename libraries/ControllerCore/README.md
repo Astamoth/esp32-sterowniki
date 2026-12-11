@@ -279,3 +279,16 @@ Jeśli nazwa `esp32-xxx.local` nie jest widoczna (częste w Windows), wgrywaj po
 
 Wspólny plik z danymi Wi-Fi, MQTT i hasłem OTA dla wszystkich kontrolerów: `templates/CcSecrets/` w repozytorium (skopiuj folder `CcSecrets` do `Dokumenty/Arduino/libraries/`,
 uzupełnij `src/CcSecrets.h`). Szkice używają `CC_WIFI_SSID`, `CC_MQTT_SERVER` itd. Instrukcja w `templates/CcSecrets/README.md`.
+
+Od 1.7.0 szkic przenosi dane do konfiguracji jedną funkcją (`CcSecretsConfig.h`, dołączany po `CcSecrets.h`):
+
+```cpp
+#include <ControllerCore.h>
+#include <CcSecrets.h>
+#include <CcSecretsConfig.h>
+...
+CcAppConfig cfg;
+ccConfigFromSecrets(cfg);   // Wi-Fi, MQTT (serwer, port, użytkownik, hasło), hasło OTA
+cfg.ota.hostname = "esp32-basen";
+cfg.mqtt.clientId = "esp32_basen";
+```

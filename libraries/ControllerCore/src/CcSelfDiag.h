@@ -9,7 +9,7 @@ struct CcSelfDiagConfig {
   uint32_t leakMinDropBytes = 2000;     // i spadek minimum o co najmniej tyle bajtow
   uint32_t heapCheckMs = 10000;
   uint32_t hourMs = 60UL * 60UL * 1000UL;        // (do testow mozna skrocic)
-  int16_t  weakRssiDbm = 0;             // 1.4.0: RSSI ponizej tej wartosci (np. -80) przez weakRssiHoldMs = WEAK_WIFI; 0 = wylaczone
+  int16_t  weakRssiDbm = -80;           // 1.4.0: RSSI ponizej tej wartosci przez weakRssiHoldMs = WEAK_WIFI; 0 = wylaczone (1.7.0: domyslnie -80, #75)
   uint32_t weakRssiHoldMs = 5UL * 60UL * 1000UL;
   uint32_t clearHoldMs = 15UL * 60UL * 1000UL;   // flaga gasnie po tylu ms bez naruszen
 };

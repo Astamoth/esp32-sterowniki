@@ -22,6 +22,9 @@ wystarczy przebudowa z nową biblioteką.
   ostrzeżenie ponad 90 %). Sterowanie bez zmian.
 - #75 (W-9): domyślny `CcOtaConfig::placeholderPassword` = `"ZMIEN_HASLO_OTA"` (jak w `templates/CcSecrets`; wcześniej `"CHANGE_ME_OTA"`).
   Szkice nie muszą go już ustawiać. Zmiana zachowania: hasło `ZMIEN_HASLO_OTA` bez nadpisania wzorca wyłącza OTA.
+- #75 (A-1): `CcSecretsConfig.h` z `ccConfigFromSecrets(cfg)`: Wi-Fi, MQTT (serwer, port, użytkownik, hasło) i hasło OTA z biblioteki
+  CcSecrets. Dołączany przez szkic po `<CcSecrets.h>` (nie przez `ControllerCore.h`). Domyślne `CcSelfDiagConfig::weakRssiDbm` = -80
+  (wcześniej 0 = wyłączone): WEAK_WIFI działa bez ustawiania w szkicu; 0 nadal wyłącza.
 - Testy: `test_v17` (w tym regresja #71, #74 i #77). Atrapa `millis()` z opcjonalnym przyrostem na wywołanie (`g_millisTick`, #72);
   `EXTRA_FLAGS` w `extras/host_test/run.sh` (np. sanitizery w CI).
 
