@@ -5,6 +5,7 @@
 // dane starsze niz staleMs albo zrodlo jest offline (setSourceOnline(false), np. z tematu dostepnosci).
 #include "CcConfig.h"
 #include "CcMqttSession.h"
+#include "CcTime.h"
 
 class CcRemoteValue {
  public:
@@ -34,7 +35,7 @@ class CcRemoteValue {
 
  private:
   // Wiek w ms; gdy odczyt przyszedl juz PO chwili "now" (czas pobrany na poczatku obiegu loop()), wiek = 0.
-  uint32_t age(uint32_t now) const { int32_t d = (int32_t)(now - _lastMs); return d < 0 ? 0 : (uint32_t)d; }
+  uint32_t age(uint32_t now) const { return ccAgeMs(now, _lastMs); }
   float _value = 0;
   uint32_t _lastMs = 0;
   uint32_t _staleMs;

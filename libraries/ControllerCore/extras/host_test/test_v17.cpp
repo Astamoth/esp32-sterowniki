@@ -133,6 +133,17 @@ int main() {
     CHECK(c.writeCount() == 2);
   }
 
+  printf("[test] CcTime: ccAgeMs, ccElapsed, ccHoldAge (#82 R-1)\n");
+  {
+    CHECK(ccAgeMs(1000, 400) == 600 && ccAgeMs(1000, 1003) == 0);              // znacznik z przyszlosci = 0
+    CHECK(ccAgeMs(100, 0xFFFFFFFFUL - 99) == 200);                              // przez przepelnienie
+    CHECK(ccElapsed(1000, 0, 1000) && !ccElapsed(999, 0, 1000) && !ccElapsed(1000, 1003, 0));
+    CHECK(ccElapsed(50, 0xFFFFFFFFUL - 949, 1000) && !ccElapsed(49, 0xFFFFFFFFUL - 949, 1000));
+    uint32_t since = 5000; ccHoldAge(6000, since); CHECK(since == 5000);
+    since = 5000; ccHoldAge(5000 + CC_TIME_HOLD_MS + 7, since); CHECK(since == 5007 && ccAgeMs(5000 + CC_TIME_HOLD_MS + 7, since) == CC_TIME_HOLD_MS);
+    since = 9000; ccHoldAge(8000, since); CHECK(since == 9000);                 // z przyszlosci: bez zmian
+  }
+
   printf("[test] CcSettings/CcCounter: zapis po dlugim postoju bez zmian (>24,8 dnia, #82 B-1)\n");
   {
     const uint32_t MIN = 60000UL, H = 3600000UL, DAY = 24UL * H;

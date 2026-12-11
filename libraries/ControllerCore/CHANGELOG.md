@@ -35,6 +35,10 @@ wystarczy przebudowa z nową biblioteką.
   tylko linie szkicu. Zmiana formatu logu Serial (tematy MQTT bez zmian).
 - #82 (R-2, z przeglądu wydania): `CcDs18b20::stale(i)`: ostatni odczyt błędny, ale wartość jeszcze ważna (przed `failLimit`). Jedno
   źródło reguły #78 (N-9) „przy błędzie odczytu nie publikujemy”, wcześniej kopia w szkicach basenu i CO. API rozszerzone.
+- #82 (R-1, z przeglądu wydania): `CcTime.h` (dołączany przez `ControllerCore.h`): `ccAgeMs`, `ccElapsed`, `ccHoldAge` i
+  `CC_TIME_HOLD_MS` z jedną regułą upływu czasu (bez znaku w szkicach, ze znakiem tylko dla znaczników „z przyszłości” w tym samym
+  obiegu, dociąganie znaczników mogących stać dłużej niż 24,8 dnia). Używają go `CcSettings`, `CcCounter` i `CcRemoteValue`
+  (wcześniej dwie osobne kopie). Refaktor bez zmiany zachowania.
 - Testy: `test_v17` (w tym regresja #71, #74, #77 i #82 B-1: 30 dni bez zmian, także przez przepełnienie `millis()`). Atrapa `millis()` z opcjonalnym przyrostem na wywołanie (`g_millisTick`, #72);
   `EXTRA_FLAGS` w `extras/host_test/run.sh` (np. sanitizery w CI).
 

@@ -1,5 +1,6 @@
 #include "CcSettings.h"
 #include <Preferences.h>
+#include "CcTime.h"
 
 static void copyName(char* dst, size_t size, const char* src) {
   size_t n = src ? strlen(src) : 0;
@@ -83,20 +84,8 @@ bool CcSettings::commit(uint32_t now) {
   return ok;
 }
 
-// 1.7.0 (#71): uplyw czasu ze znakiem. Szkic moze podac "now" z poczatku obiegu, a set() dostac pozniejszy millis()
-// (polecenie MQTT wykonane w loopBegin()); roznica bez znaku przekrecilaby sie i zapis poszedlby od razu.
-static bool ccElapsed(uint32_t now, uint32_t since, uint32_t ms) {
-  int32_t d = (int32_t)(now - since);
-  return d >= 0 && (uint32_t)d >= ms;
-}
-
-// #82 (B-1): roznica ze znakiem jest jednoznaczna tylko do ok. 24,8 dnia; starszy znacznik wygladalby na "z przyszlosci"
-// i zapis czekalby kolejne ~24,8 dnia. Dlatego znacznik starszy niz CC_TIME_HOLD_MS dociagamy do tej wartosci
-// (wystarczy, ze loop() dziala czesciej niz co ok. 12 dni). Opoznienia zapisu musza byc krotsze niz CC_TIME_HOLD_MS.
-static const uint32_t CC_TIME_HOLD_MS = 0x40000000UL;   // ok. 12,4 dnia
-static void ccHoldAge(uint32_t now, uint32_t& since) {
-  if ((int32_t)(now - since) > (int32_t)CC_TIME_HOLD_MS) since = now - CC_TIME_HOLD_MS;
-}
+// Uplyw czasu ze znakiem (#71: set() moze dostac millis() pozniejszy niz "now" obiegu) i dociaganie znacznikow
+// (#82 B-1: po ok. 24,8 dnia bez zmian roznica ze znakiem wygladalaby na czas z przyszlosci): zasady w CcTime.h.
 
 void CcSettings::loop(uint32_t now) {
   bool due = false;
