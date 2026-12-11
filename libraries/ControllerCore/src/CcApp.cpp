@@ -1,5 +1,6 @@
 #if __has_include(<PubSubClient.h>)
 #include "CcApp.h"
+#include <esp_timer.h>
 
 uint32_t CcApp::beginBoot(const CcAppConfig& cfg) {
   _bootNs = cfg.bootNamespace;
@@ -101,13 +102,35 @@ void CcApp::loopEnd() {
   uint32_t now = millis();
   if (_diagIntervalMs && now - _lastDiag >= _diagIntervalMs) {
     _lastDiag = now;
-    if (_diagLog) _diagLog();
+    logDiagnostics();
     if (mqtt.ready() && !diag.publishStates(mqtt.publisher())) CC_LOG("[MQTT] Niepelna publikacja diagnostyki.\n");
   }
   selfDiag.reportRssi(millis(), wifi.rssi(), wifi.connected());
   selfDiag.endLoop(ota.spentMs());   // aktualizacja OTA nie jest "wolna petla"
   ccServiceProblemFlag(diag, selfDiag, mqtt.publisher(), mqtt.ready());
   ccWatchdog.feed();
+}
+
+void CcApp::logDiagnostics() {
+  const CcDeviceInfo& di = device.info();
+  CC_LOG("----- DIAGNOSTYKA %s %s (ControllerCore %s) -----\n", device.prefix(), di.swVersion, CC_VERSION);
+  CC_LOG("Uptime: %llu s | powod resetu: %s | licznik startow: %lu\n", (unsigned long long)(esp_timer_get_time() / 1000000LL),
+         CcReset::reasonText(), (unsigned long)CcReset::bootCount());
+  CC_LOG("Heap: wolny %u B | minimum %u B | najwiekszy blok %u B\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(),
+         (unsigned)ESP.getMaxAllocHeap());
+  char disc[40];
+  wifi.formatDisconnectReason(disc, sizeof(disc));
+  CC_LOG("Wi-Fi: %s | RSSI %d dBm | reconnecty %lu | ostatnie rozlaczenie: %s\n", wifi.connected() ? "OK" : "BRAK", wifi.rssi(),
+         (unsigned long)wifi.reconnectCount(), disc);
+  CC_LOG("MQTT: %s | sesja %s | reconnecty %lu | kolejka %u/%u | odrzucone polecenia %lu\n", mqtt.connected() ? "OK" : "BRAK",
+         mqtt.ready() ? "GOTOWA" : "NIEGOTOWA", (unsigned long)mqtt.reconnectCount(), (unsigned)mqtt.queueCount(),
+         (unsigned)CcMqttSession::queueSize(), (unsigned long)mqtt.droppedCount());
+  char reason[64];
+  selfDiag.reasonText(reason, sizeof(reason));
+  CC_LOG("Self-diag: %s (%s) | najdluzsza petla %lu ms\n", selfDiag.active() ? "PROBLEM" : "OK", reason,
+         (unsigned long)selfDiag.loopWindowMax());
+  if (_diagLog) _diagLog();
+  CC_LOG("-----\n");
 }
 
 // 1.7.0 (#67): zerowanie licznika startow (po fazie testow). "tak" chroni przed przypadkowym wyslaniem.

@@ -161,6 +161,17 @@ int main() {
     CHECK(ccWatchdog.enabled() && !a.selfDiag.active());
   }
 
+  // #75 (A-2): wspolny log diagnostyczny wywoluje hook szkicu
+  {
+    int calls = 0;
+    app.onDiagnosticsLog([&]() { calls++; });
+    app.logDiagnostics();
+    CHECK(calls == 1);
+    app.onDiagnosticsLog(nullptr);
+    app.logDiagnostics();
+    CHECK(calls == 1);
+  }
+
   // #77: atrapa PubSubClient odrzuca publikacje wieksza niz bufor (jak na ESP32), discovery zwraca false
   {
     WiFiClient wc; PubSubClient pc(wc);

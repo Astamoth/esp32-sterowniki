@@ -382,10 +382,6 @@ void controlStep(uint32_t now) {
 
 // Log szeregowy co 5 min (CcApp wywoluje przed publikacja diagnostyki do HA).
 void logDiagnostics() {
-  CC_LOG("----- DIAGNOSTYKA CO %s -----\n", FW_VERSION);
-  CC_LOG("Wolny heap: %u B | minimum: %u B | najwiekszy blok: %u B\n",
-         (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
-  CC_LOG("Wi-Fi: %s | MQTT: %s | sesja: %s\n", wifi.connected() ? "OK" : "BRAK", mqtt.connected() ? "OK" : "BRAK", mqtt.ready() ? "GOTOWA" : "NIEGOTOWA");
   CC_LOG("Pompa: %s (%s) | czujnik zasilania: %s | powrotu: %s | postoj: %lu h\n", relayState ? "ON" : "OFF",
          coReasonText(logic.reason()), supplyStatus(), returnStatus(), (unsigned long)(logic.idleSeconds() / 3600UL));
 }

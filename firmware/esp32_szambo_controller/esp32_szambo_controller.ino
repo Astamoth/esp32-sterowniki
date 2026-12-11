@@ -288,11 +288,6 @@ bool consoleCommand(const char* cmd, const char* args, const CcConsole::ReplyFn&
 // DIAGNOSTYKA - log szeregowy co 5 min (CcApp wywoluje przed publikacja diagnostyki do HA)
 // =====================================================
 void logDiagnostics() {
-  CC_LOG("----- DIAGNOSTYKA SZAMBO %s -----\n", FW_VERSION);
-  CC_LOG("Wolny heap: %u B | minimum: %u B | najwiekszy blok: %u B\n",
-         (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
-  CC_LOG("Wi-Fi: %s | MQTT: %s | sesja: %s\n", wifi.connected() ? "OK" : "BRAK", mqtt.connected() ? "OK" : "BRAK",
-         mqtt.ready() ? "GOTOWA" : "NIEGOTOWA");
   CC_LOG("Pomiar: %s | probki %u/%u | kolejne bledy %u/%u | nastepny blok za %lu s\n", szStatusText(lastBlock.status),
          (unsigned)lastBlock.good, (unsigned)lastBlock.total, (unsigned)failCounter.consecutive, (unsigned)FAIL_BLOCKS_LIMIT,
          blockActive ? 0UL : (unsigned long)((nextBlockAt - millis()) / 1000UL));

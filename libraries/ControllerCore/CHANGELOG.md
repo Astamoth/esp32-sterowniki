@@ -25,6 +25,9 @@ wystarczy przebudowa z nową biblioteką.
 - #75 (A-1): `CcSecretsConfig.h` z `ccConfigFromSecrets(cfg)`: Wi-Fi, MQTT (serwer, port, użytkownik, hasło) i hasło OTA z biblioteki
   CcSecrets. Dołączany przez szkic po `<CcSecrets.h>` (nie przez `ControllerCore.h`). Domyślne `CcSelfDiagConfig::weakRssiDbm` = -80
   (wcześniej 0 = wyłączone): WEAK_WIFI działa bez ustawiania w szkicu; 0 nadal wyłącza.
+- #75 (A-2): `CcApp::logDiagnostics()`: wspólna część logu Serial co `diagnosticsIntervalMs` (wersja, uptime, powód resetu, licznik
+  startów, heap, Wi-Fi z RSSI i ostatnim rozłączeniem, MQTT z kolejką, self-diag z najdłuższą pętlą). Hook `onDiagnosticsLog` dopisuje
+  tylko linie szkicu. Zmiana formatu logu Serial (tematy MQTT bez zmian).
 - Testy: `test_v17` (w tym regresja #71, #74 i #77). Atrapa `millis()` z opcjonalnym przyrostem na wywołanie (`g_millisTick`, #72);
   `EXTRA_FLAGS` w `extras/host_test/run.sh` (np. sanitizery w CI).
 

@@ -2,7 +2,6 @@
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <ctype.h>
-#include <esp_timer.h>
 
 // =====================================================
 // ESP32 IRRIGATION CONTROLLER 3.7R
@@ -300,29 +299,9 @@ void checkCommunication(uint32_t now) {
 // DIAGNOSTYKA - log szeregowy co 5 min (CcApp wywoluje przed publikacja diagnostyki do HA; jej brak nie blokuje zaworow)
 // =====================================================
 void logDiagnostics() {
-  CC_LOG("\n");
-  CC_LOG("----- DIAGNOSTYKA ESP32 %s -----\n", FW_VERSION);
-  CC_LOG("Uptime: %llu s\n", (unsigned long long)(esp_timer_get_time() / 1000000ULL));
-  CC_LOG("Wolny heap: %u B\n", (unsigned)ESP.getFreeHeap());
-  CC_LOG("Minimalny wolny heap: %u B\n", (unsigned)ESP.getMinFreeHeap());
-  CC_LOG("Najwiekszy wolny blok: %u B\n", (unsigned)ESP.getMaxAllocHeap());
-  CC_LOG("Wi-Fi: %s | reconnecty: %lu\n", wifi.connected() ? "OK" : "BRAK", (unsigned long)wifi.reconnectCount());
-  CC_LOG("MQTT: %s | reconnecty: %lu\n", mqtt.connected() ? "OK" : "BRAK", (unsigned long)mqtt.reconnectCount());
-  CC_LOG("Kolejka MQTT: %u/%u | odrzucone polecenia: %lu\n", mqtt.queueCount(), CcMqttSession::queueSize(), (unsigned long)mqtt.droppedCount());
   for (uint8_t i = 0; i < RELAY_COUNT; i++) {
     CC_LOG("Zawor %u: %s\n", (unsigned)(i + 1), relayState[i] ? "ON" : "OFF");
   }
-  CC_LOG("Powod resetu: %s | licznik startow: %lu\n", CcReset::reasonText(), (unsigned long)CcReset::bootCount());
-  {
-    char discReason[40];
-    wifi.formatDisconnectReason(discReason, sizeof(discReason));
-    CC_LOG("RSSI: %d dBm | ostatnie rozlaczenie Wi-Fi: %s\n", wifi.rssi(), discReason);
-    char reason[48];
-    selfDiag.reasonText(reason, sizeof(reason));
-    CC_LOG("Self-diag: %s (%s) | najdluzsza petla: %lu ms\n",
-                  selfDiag.active() ? "PROBLEM" : "OK", reason, (unsigned long)selfDiag.loopWindowMax());
-  }
-  CC_LOG("---------------------------------\n");
 }
 
 // =====================================================

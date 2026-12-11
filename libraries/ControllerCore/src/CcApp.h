@@ -83,7 +83,10 @@ class CcApp {
   // Hooki szkicu.
   void onDiscovery(BoolFn fn) { _discovery = fn; }        // encje szkicu; diagnostyke biblioteki CcApp publikuje po nim
   void onSessionReady(VoidFn fn) { _ready = fn; }         // po publikacji diagnostyki przy gotowej sesji
-  void onDiagnosticsLog(VoidFn fn) { _diagLog = fn; }     // log szeregowy co diagnosticsIntervalMs (przed publikacja)
+  // Log szeregowy co diagnosticsIntervalMs (przed publikacja). 1.7.0 (#75, A-2): wspolna czesc (uptime, reset, heap, Wi-Fi,
+  // MQTT, kolejka, self-diag) wypisuje CcApp; hook szkicu dopisuje tylko swoje linie (pompy, zawory, czujniki).
+  void onDiagnosticsLog(VoidFn fn) { _diagLog = fn; }
+  void logDiagnostics();   // wspolna czesc + hook szkicu (wywolywane przez loopEnd(); mozna tez recznie)
 
   // Petla: logika szkicu miedzy loopBegin() a loopEnd() (pomiar najdluzszej petli obejmuje szkic).
   uint32_t loopBegin();   // self-diag, Wi-Fi, OTA, sesja MQTT, konsola; zwraca now z poczatku obiegu

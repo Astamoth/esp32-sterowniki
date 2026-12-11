@@ -3,7 +3,6 @@
 #include <PubSubClient.h>
 #include <Adafruit_AHTX0.h>
 #include <Adafruit_BMP280.h>
-#include <esp_timer.h>
 #include <Wire.h>
 #include <math.h>
 #include <ctype.h>
@@ -645,29 +644,11 @@ void onSessionReady() {
 // DIAGNOSTYKA - log szeregowy co 5 min (CcApp wywoluje przed publikacja diagnostyki do HA)
 // =====================================================
 void logDiagnostics() {
-  CC_LOG("----- DIAGNOSTYKA POOL CONTROLLER %s -----\n", FW_VERSION);
-  CC_LOG("Uptime: %llu s\n", (unsigned long long)(esp_timer_get_time() / 1000000ULL));
-  CC_LOG("Wolny heap: %u B | minimum: %u B\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap());
-  CC_LOG("Wi-Fi: %s | reconnecty: %lu\n", wifi.connected() ? "OK" : "BRAK", (unsigned long)wifi.reconnectCount());
-  CC_LOG("MQTT: %s | sesja: %s | reconnecty: %lu\n", mqtt.connected() ? "OK" : "BRAK", mqtt.ready() ? "GOTOWA" : "NIEGOTOWA", (unsigned long)mqtt.reconnectCount());
   CC_LOG("Pompa piaskowa: %s | obiegowa: %s\n", pumpSandState ? "ON" : "OFF", pumpCirculationState ? "ON" : "OFF");
   CC_LOG("Automatyka: tryb %s | stan %s | slonce %s | PV %s %.1f mA = %ld W/m2 | blokada %lu min (poziom %u) | INA219 konfig. przywrocona: %lu\n",
                 solarModeText(solar.mode()), solarStateText(solar.state()), solar.sun() ? "TAK" : "NIE",
                 (pvAvailable && pvValid) ? "OK" : "BRAK", pvCurrentMa, (long)irradianceWm2,
                 (unsigned long)lockoutMinutes(), (unsigned)solar.lockoutLevel(), (unsigned long)pvConfigRewrites);
-  CC_LOG("Kolejka: %u/%u | odrzucone: %lu\n", mqtt.queueCount(), CcMqttSession::queueSize(), (unsigned long)mqtt.droppedCount());
-  CC_LOG("Powod resetu: %s | licznik startow: %lu\n", CcReset::reasonText(), (unsigned long)CcReset::bootCount());
-  {
-    char discReason[40];
-    wifi.formatDisconnectReason(discReason, sizeof(discReason));
-    CC_LOG("RSSI: %d dBm | ostatnie rozlaczenie Wi-Fi: %s\n", wifi.rssi(), discReason);
-    char reason[48];
-    selfDiag.reasonText(reason, sizeof(reason));
-    CC_LOG("Self-diag: %s (%s) | najdluzsza petla: %lu ms | najwiekszy blok: %u B\n",
-                  selfDiag.active() ? "PROBLEM" : "OK", reason,
-                  (unsigned long)selfDiag.loopWindowMax(), (unsigned)ESP.getMaxAllocHeap());
-  }
-  CC_LOG("--------------------------------------------\n");
 }
 
 // =====================================================
