@@ -16,7 +16,11 @@ Ticket gałęzi `wydanie/X`. Zasady: README, „Zasady pracy” i „Przegląd z
 
 ## Przegląd
 Uwagi recenzenta w jednym komentarzu w tym tickecie (rodzaj, plik i linia, status). Status przy uwadze aktualizuje autor
-poprawki, edytując ten komentarz; recenzent przy kolejnym przeglądzie potwierdza zamknięcie uwag blokujących.
+poprawki, edytując ten komentarz; recenzent przy kolejnym przeglądzie potwierdza zamknięcie uwag blokujących. Najwyżej dwie rundy (README, „Rundy”).
+
+### Odłożone uwagi
+<!-- Każda odłożona uwaga ma ticket w backlogu, zakładany przez autora poprawek. Bez tego PR do main nie jest gotowy.
+     Format: "- D-5 (przegląd z RRRR-MM-DD): #NN" -->
 
 ## Test na sprzęcie
 <!-- Co sprawdzić po wgraniu i wynik (data, sterownik). Scalenie do main dopiero po tym teście. -->
