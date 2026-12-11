@@ -86,6 +86,7 @@ rozbieżności obowiązuje README, a rozbieżność poprawiamy w obu miejscach.
 - **Stałe na górze szkicu:** nowe progi, czasy i piny jako nazwane stałe, nie liczby w kodzie.
 - **Komentarze w kodzie bez polskich znaków (ASCII).** Czcionki GFX nie mają polskich znaków: akcenty na ekranie rysujemy ręcznie.
 - **Zmiana zachowania biblioteki** ma wpis w `libraries/ControllerCore/CHANGELOG.md`. Wzorzec `extras/host_test/golden_trace.txt` odświeżamy tylko świadomie (`UPDATE_GOLDEN=1`), z opisem powodu w CHANGELOG.
+- **Diagnostyka czujników:** każdy czujnik podłączony do sterownika ma wykrywanie awarii (np. kilka kolejnych błędnych odczytów), a awaria ustawia flagę aplikacyjną w self-diagnostyce (`SENSOR_FAIL`, w szambie `LEVEL_FAIL`), widoczną jako „Problem sterownika” w HA. Flaga tylko informuje: sterowanie reaguje na brak danych samo (stan bezpieczny), a nie na flagę. Wyjątki, gdzie awarii nie da się wiarygodnie wykryć: czujnik deszczu w basenie i LD2410 w CO (#78).
 - **Czas w pętli:** `now` z `loopBegin()` jest sprzed wykonania poleceń MQTT. Do porównań z chwilą ustawioną przez polecenie (otwarcie zaworu, start pompy) używaj `millis()`; inaczej różnica bez znaku przekręca się (błąd limitu 30 min w nawadnianiu 3.6R, złapany przez `tests/sketch_host`).
 
 ## Testy
