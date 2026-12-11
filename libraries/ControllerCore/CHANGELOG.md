@@ -20,6 +20,8 @@ wystarczy przebudowa z nową biblioteką.
   do porównania z `CcMqttConfig::bufferSize`. Atrapa `PubSubClient` odrzuca publikację większą niż bufor z `setBufferSize()`
   (domyślnie 256 B, jak w bibliotece), a `tests/sketch_host/check.py` sprawdza rozmiar każdego discovery (błąd ponad bufor,
   ostrzeżenie ponad 90 %). Sterowanie bez zmian.
+- #75 (W-9): domyślny `CcOtaConfig::placeholderPassword` = `"ZMIEN_HASLO_OTA"` (jak w `templates/CcSecrets`; wcześniej `"CHANGE_ME_OTA"`).
+  Szkice nie muszą go już ustawiać. Zmiana zachowania: hasło `ZMIEN_HASLO_OTA` bez nadpisania wzorca wyłącza OTA.
 - Testy: `test_v17` (w tym regresja #71, #74 i #77). Atrapa `millis()` z opcjonalnym przyrostem na wywołanie (`g_millisTick`, #72);
   `EXTRA_FLAGS` w `extras/host_test/run.sh` (np. sanitizery w CI).
 

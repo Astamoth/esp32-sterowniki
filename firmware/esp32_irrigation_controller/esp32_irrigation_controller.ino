@@ -365,7 +365,6 @@ void setup() {
   cfg.wifi.disableModemSleep = true;     // stabilniejszy MQTT
   cfg.ota.hostname = OTA_HOSTNAME;
   cfg.ota.password = OTA_PASSWORD;
-  cfg.ota.placeholderPassword = "ZMIEN_HASLO_OTA";
   cfg.selfDiag.heapLowBytes = SELFDIAG_HEAP_LOW_B;
   cfg.selfDiag.weakRssiDbm = SELFDIAG_WEAK_RSSI_DBM;
   cfg.mqtt.server = MQTT_SERVER;

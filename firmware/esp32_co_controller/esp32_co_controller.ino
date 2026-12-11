@@ -430,7 +430,6 @@ void setup() {
   cfg.wifi.password = WIFI_PASSWORD;
   cfg.ota.hostname = OTA_HOSTNAME;
   cfg.ota.password = OTA_PASSWORD;
-  cfg.ota.placeholderPassword = "ZMIEN_HASLO_OTA";
   cfg.selfDiag.weakRssiDbm = SELFDIAG_WEAK_RSSI_DBM;
   cfg.mqtt.server = MQTT_SERVER;
   cfg.mqtt.port = MQTT_PORT;

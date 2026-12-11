@@ -164,7 +164,7 @@ static void testWifi() {
 static void testOta() {
   printf("[test] ota\n");
   g_wifiStatus = WL_CONNECTED;
-  CcOta bad; CcOtaConfig c; c.password = "CHANGE_ME_OTA";
+  CcOta bad; CcOtaConfig c; c.password = "ZMIEN_HASLO_OTA";   // domyslny wzorzec (1.7.0)
   bad.begin(c); bad.loop();
   CHECK(!bad.enabled() && !bad.active() && ArduinoOTA.beginCalls == 0);   // placeholder = OTA wylaczone
   c.password = "short"; bad.begin(c); bad.loop(); CHECK(!bad.enabled());

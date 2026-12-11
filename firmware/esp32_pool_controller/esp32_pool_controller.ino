@@ -714,7 +714,6 @@ void setup() {
   cfg.wifi.fullRestartEvery = 5;         // co 5. proba pelny restart radia
   cfg.ota.hostname = OTA_HOSTNAME;
   cfg.ota.password = OTA_PASSWORD;
-  cfg.ota.placeholderPassword = "ZMIEN_HASLO_OTA";
   cfg.selfDiag.weakRssiDbm = SELFDIAG_WEAK_RSSI_DBM;
   cfg.mqtt.server = MQTT_SERVER;
   cfg.mqtt.port = MQTT_PORT;
