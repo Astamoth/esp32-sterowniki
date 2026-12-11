@@ -23,7 +23,8 @@
 // 5.7R (#78): awaria DS18B20, AHT20, BMP280 lub INA219 = SENSOR_FAIL ("Problem sterownika"); przy bledzie odczytu DS18B20
 //   temperatura nie jest publikowana (HA zostaje z ostatnim dobrym odczytem), od 3. bledu None.
 // 5.7R (#82): poprawki z przegladu wydania: komentarz WEAK_WIFI (D-2); wspolna obsluga bledu odczytu I2C (R-3);
-//   przy bledzie odczytu AHT20, BMP280 i INA219 brak publikacji jak dla DS18B20, od 3. bledu None (D-1).
+//   przy bledzie odczytu AHT20, BMP280 i INA219 brak publikacji jak dla DS18B20, od 3. bledu None (D-1);
+//   regula "blad odczytu DS18B20 = bez publikacji" z CcDs18b20::stale() (R-2).
 // 5.6R (#63): NOWY SCHEMAT tematow i encji (prefiks "basen" zamiast "kolektor"): stan basen/<klucz>, polecenie
 // basen/<klucz>/set, diagnostyka basen/diagnostics/<klucz>, dostepnosc basen/status, unique_id esp32_basen_<klucz>.
 // Nowe urzadzenie w HA ("Sterownik basenu"); stare encje i urzadzenie usun recznie (MQTT Explorer / HA).
@@ -563,7 +564,7 @@ void startSensorCycle(uint32_t now) {
 // Precyzja liczb (5.6R): temperatury 2 miejsca (jak w 5.5R; HA wyswietla 1), wilgotnosc i cisnienie 1, PV jak w 5.5R.
 // #78 (N-9): przy bledzie odczytu DS18B20 (1-2 z rzedu, wartosc jeszcze wazna dla sterowania) nie publikujemy:
 // HA zostaje z ostatnim dobrym odczytem i jego czasem; od DS_FAIL_LIMIT bledow "None".
-bool dsStale(int8_t idx) { return idx >= 0 && waterSensors.valid(idx) && waterSensors.failStreak(idx) > 0; }
+bool dsStale(int8_t idx) { return idx >= 0 && waterSensors.stale(idx); }   // regula w CcDs18b20::stale() (#82, R-2)
 // #82 (D-1): ta sama zasada dla czujnikow I2C (AHT20, BMP280, INA219): przy bledzie odczytu (1-2 z rzedu) bez publikacji,
 // od I2C_FAIL_LIMIT bledow czujnik niedostepny i "None". Sterowanie bez zmian (PoolSolarLogic dostaje brak PV od razu).
 bool i2cStale(bool available, uint8_t failCount) { return available && failCount > 0; }

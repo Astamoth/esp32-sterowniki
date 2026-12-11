@@ -112,10 +112,13 @@ static void testDs18b20() {
   // -127 C, CRC, cisza na linii
   uint32_t cyc;
   auto cycle = [&]() { t += 5000; ds.loop(t); t += 800; ds.loop(t); };
+  CHECK(!ds.stale(1) && !ds.stale(7));
   bus.devs[1].raw = (int16_t)(-127 * 16); cycle(); CHECK(ds.failStreak(1) == 1 && ds.valid(1));   // jeden blad: wartosc trzymana
-  bus.devs[1].raw = (int16_t)(20 * 16); bus.devs[1].crcBad = true; cycle(); CHECK(ds.failStreak(1) == 2);
+  CHECK(ds.stale(1));                                                                               // 1.7.0 (#82, R-2)
+  bus.devs[1].raw = (int16_t)(20 * 16); bus.devs[1].crcBad = true; cycle(); CHECK(ds.failStreak(1) == 2 && ds.stale(1));
   bus.devs[1].crcBad = false; bus.devs[1].silent = true; cycle(); CHECK(ds.failStreak(1) == 3 && ds.failed(1) && !ds.valid(1));
-  bus.devs[1].silent = false; cycle(); CHECK(ds.valid(1) && ds.value(1) == 20.0f);
+  CHECK(!ds.stale(1));                                                                              // awaria: None, nie "stale"
+  bus.devs[1].silent = false; cycle(); CHECK(ds.valid(1) && ds.value(1) == 20.0f && !ds.stale(1));
   // brak impulsu obecnosci (przerwany przewod) liczy sie jako blad wszystkich
   bus.present = false; cyc = ds.readCount();
   for (int i = 0; i < 3; i++) { t += 5000; ds.loop(t); }

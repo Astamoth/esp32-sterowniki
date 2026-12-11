@@ -11,7 +11,7 @@
 //   polecenia konsoli czujniki i czujnik_zasilania (#73); awaria czujnika powrotu = SENSOR_FAIL (bez wplywu na pompe),
 //   przy bledzie odczytu DS18B20 temperatura nie jest publikowana, od 3. bledu None (#78).
 //   Poprawki z przegladu wydania (#82): komentarz WEAK_WIFI (D-2); polecenie czujniki po podlaczeniu czujnikow
-//   dopiero po starcie pokazuje odczyty (D-3).
+//   dopiero po starcie pokazuje odczyty (D-3); regula "blad odczytu DS18B20 = bez publikacji" z CcDs18b20::stale() (R-2).
 // 1.4R (#27, #63): ControllerCore 1.6.0 (CcApp, wspolny schemat). Tematy: stan co/<klucz>, polecenie co/<klucz>/set,
 //   diagnostyka co/diagnostics/<klucz>; unique_id esp32_co_<klucz>. Zmienione: co/pompa_reczne (bylo co/state/reczne,
 //   co/cmd/reczne), co/nastawa (co/state/nastawa, co/cmd/nastawa), co/pompa_powod (co/pompa/powod). Konsola: Serial albo co/konsola.
@@ -387,7 +387,7 @@ bool pubPump() {
 }
 // #78 (N-9): przy bledzie odczytu (1-2 z rzedu, wartosc jeszcze wazna dla sterowania) nie publikujemy: HA zostaje
 // z ostatnim dobrym odczytem i jego czasem; od 3. bledu "None" i SENSOR_FAIL.
-static bool dsStale(int idx) { return idx >= 0 && ds.valid(idx) && ds.failStreak(idx) > 0; }
+static bool dsStale(int idx) { return idx >= 0 && ds.stale(idx); }   // regula w CcDs18b20::stale() (#82, R-2)
 
 bool pubMeasurements() {
   bool sv = supplyAssigned && ds.valid(supplyIdx);

@@ -33,6 +33,8 @@ wystarczy przebudowa z nową biblioteką.
 - #75 (A-2): `CcApp::logDiagnostics()`: wspólna część logu Serial co `diagnosticsIntervalMs` (wersja, uptime, powód resetu, licznik
   startów, heap, Wi-Fi z RSSI i ostatnim rozłączeniem, MQTT z kolejką, self-diag z najdłuższą pętlą). Hook `onDiagnosticsLog` dopisuje
   tylko linie szkicu. Zmiana formatu logu Serial (tematy MQTT bez zmian).
+- #82 (R-2, z przeglądu wydania): `CcDs18b20::stale(i)`: ostatni odczyt błędny, ale wartość jeszcze ważna (przed `failLimit`). Jedno
+  źródło reguły #78 (N-9) „przy błędzie odczytu nie publikujemy”, wcześniej kopia w szkicach basenu i CO. API rozszerzone.
 - Testy: `test_v17` (w tym regresja #71, #74, #77 i #82 B-1: 30 dni bez zmian, także przez przepełnienie `millis()`). Atrapa `millis()` z opcjonalnym przyrostem na wywołanie (`g_millisTick`, #72);
   `EXTRA_FLAGS` w `extras/host_test/run.sh` (np. sanitizery w CI).
 
