@@ -2,6 +2,11 @@
 // awaryjnym z pamieci RTC, ochrona przed petla restartow, zimny start. Reset symulowany ponownym setup() z innym powodem
 // resetu (pamiec RTC atrapy przezywa, jak RTC_NOINIT na ESP32). Przekazniki pomp aktywne HIGH.
 #include "sh_common.h"
+#include "Wire.h"
+#include "Adafruit_AHTX0.h"
+#include "Adafruit_BMP280.h"
+
+extern bool ahtAvailable, bmpAvailable, pvAvailable;   // stan czujnikow I2C ze szkicu
 
 static const int SAND = 25, CIRC = 26;
 
@@ -59,6 +64,28 @@ int main() {
   reset(ESP_RST_POWERON);
   SH_CHECK(g_pinLevel[SAND] == LOW && g_pinLevel[CIRC] == LOW, "pompy wlaczone po zimnym starcie");
   SH_CHECK(shLast("basen/diagnostics/pompy_po_resecie") == "POWER_OFF", "pompy_po_resecie po zimnym starcie");
+
+  // #82 (R-3): czujniki I2C (AHT20, BMP280, INA219) w atrapie: odczyty, po I2C_FAIL_LIMIT (3) kolejnych bledach czujnik
+  // niedostepny i None w HA, powrot po ponownej inicjalizacji (co SENSOR_INIT_RETRY_INTERVAL_MS = 60 s).
+  g_ahtPresent = g_bmpPresent = g_inaPresent = true;
+  g_inaRegs[1] = 1000;   // rejestr bocznika: 100,0 mA
+  reset(ESP_RST_POWERON);
+  shRunMs(20000);
+  SH_CHECK(ahtAvailable && bmpAvailable && pvAvailable, "czujniki I2C nie wykryte");
+  SH_CHECK(shLast("basen/temp_powietrza") == "21.50" && shLast("basen/wilgotnosc") == "55.0", "AHT20: brak odczytu w MQTT");
+  SH_CHECK(shLast("basen/cisnienie") == "1013.2", "BMP280: brak odczytu w MQTT");
+  SH_CHECK(shLast("basen/pv_prad") == "100.0" && shLast("basen/naslonecznienie") == "870", "INA219: brak odczytu w MQTT");
+  g_ahtBad = g_bmpBad = g_inaBad = true;
+  shRunMs(3UL * 15000UL + 2000UL);
+  SH_CHECK(!ahtAvailable && !bmpAvailable && !pvAvailable, "I2C: czujnik dostepny po 3 bledach");
+  SH_CHECK(shLast("basen/temp_powietrza") == "None" && shLast("basen/wilgotnosc") == "None" && shLast("basen/cisnienie") == "None",
+           "I2C: brak None po awarii AHT20/BMP280");
+  SH_CHECK(shLast("basen/pv_prad") == "None" && shLast("basen/naslonecznienie") == "None", "I2C: brak None po awarii INA219");
+  g_ahtBad = g_bmpBad = g_inaBad = false;
+  shRunMs(60000UL + 15000UL + 2000UL);
+  SH_CHECK(ahtAvailable && bmpAvailable && pvAvailable, "I2C: czujniki nie wrocily po ponownej inicjalizacji");
+  SH_CHECK(shLast("basen/temp_powietrza") == "21.50" && shLast("basen/cisnienie") == "1013.2" && shLast("basen/pv_prad") == "100.0",
+           "I2C: brak odczytow po powrocie czujnikow");
 
   if (g_shFails) return 1;
   printf("scenariusze basenu OK\n");
