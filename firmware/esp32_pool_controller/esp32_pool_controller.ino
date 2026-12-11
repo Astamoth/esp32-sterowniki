@@ -22,6 +22,7 @@
 // 5.7R (#75): czasy w uint32_t (bez zmiany dzialania na ESP32), logi przez CC_LOG, bez nadmiarowych sprawdzen MQTT.
 // 5.7R (#78): awaria DS18B20, AHT20, BMP280 lub INA219 = SENSOR_FAIL ("Problem sterownika"); przy bledzie odczytu DS18B20
 //   temperatura nie jest publikowana (HA zostaje z ostatnim dobrym odczytem), od 3. bledu None.
+// 5.7R (#82): poprawki z przegladu wydania: komentarz WEAK_WIFI (D-2).
 // 5.6R (#63): NOWY SCHEMAT tematow i encji (prefiks "basen" zamiast "kolektor"): stan basen/<klucz>, polecenie
 // basen/<klucz>/set, diagnostyka basen/diagnostics/<klucz>, dostepnosc basen/status, unique_id esp32_basen_<klucz>.
 // Nowe urzadzenie w HA ("Sterownik basenu"); stare encje i urzadzenie usun recznie (MQTT Explorer / HA).
@@ -37,7 +38,7 @@
 
 constexpr const char* FW_VERSION = "5.7R";
 
-// WEAK_WIFI (ControllerCore 1.4): RSSI ponizej tej wartosci przez 5 min = "Problem sterownika" (0 = wylaczone).
+// WEAK_WIFI: prog RSSI z ControllerCore (domyslnie -80 dBm od 1.7.0, CcSelfDiagConfig::weakRssiDbm); szkic go nie ustawia.
 
 // ===================================================================
 // WIFI / MQTT / OTA - dane z biblioteki CcSecrets (wspolne dla wszystkich kontrolerow)

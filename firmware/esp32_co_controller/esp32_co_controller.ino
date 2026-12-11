@@ -10,6 +10,8 @@
 // 1.5R: ControllerCore 1.7.0; stan pompy publikowany co PUMP_PUBLISH_MS liczone od millis() (#71);
 //   polecenia konsoli czujniki i czujnik_zasilania (#73); awaria czujnika powrotu = SENSOR_FAIL (bez wplywu na pompe),
 //   przy bledzie odczytu DS18B20 temperatura nie jest publikowana, od 3. bledu None (#78).
+//   Poprawki z przegladu wydania (#82): komentarz WEAK_WIFI (D-2); polecenie czujniki po podlaczeniu czujnikow
+//   dopiero po starcie pokazuje odczyty (D-3).
 // 1.4R (#27, #63): ControllerCore 1.6.0 (CcApp, wspolny schemat). Tematy: stan co/<klucz>, polecenie co/<klucz>/set,
 //   diagnostyka co/diagnostics/<klucz>; unique_id esp32_co_<klucz>. Zmienione: co/pompa_reczne (bylo co/state/reczne,
 //   co/cmd/reczne), co/nastawa (co/state/nastawa, co/cmd/nastawa), co/pompa_powod (co/pompa/powod). Konsola: Serial albo co/konsola.
@@ -52,7 +54,7 @@
 
 constexpr const char* FW_VERSION = "1.5R";
 
-// WEAK_WIFI (ControllerCore 1.4): RSSI ponizej tej wartosci przez 5 min = "Problem sterownika" (0 = wylaczone).
+// WEAK_WIFI: prog RSSI z ControllerCore (domyslnie -80 dBm od 1.7.0, CcSelfDiagConfig::weakRssiDbm); szkic go nie ustawia.
 
 // ===================================================================
 // WIFI / MQTT / OTA
@@ -245,9 +247,11 @@ void assignReturn() {
 
 // #73: pozostale czujniki z ostatniego wyszukiwania dostaja odczyt tylko do podgladu w poleceniu "czujniki"
 // (np. nowy czujnik zasilania po wymianie). Nie wplywaja na sterowanie. Raz, bo addSensor tylko dopisuje.
+// #82 (D-3): bez czujnikow przy starcie flaga zostaje false, wiec rejestracja odbedzie sie po pozniejszym przypisaniu.
 void registerFound() {
-  if (foundRegistered) return;
+  if (foundRegistered || ds.foundCount() == 0) return;
   foundRegistered = true;
+  memset(foundIdx, -1, sizeof(foundIdx));
   for (int i = 0; i < ds.foundCount() && i < (int)sizeof(foundIdx); i++) {
     const uint8_t* rom = ds.foundRom(i);
     if (supplyAssigned && romEquals(rom, supplyRom)) foundIdx[i] = (int8_t)supplyIdx;
