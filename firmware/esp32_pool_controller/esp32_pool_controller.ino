@@ -20,6 +20,8 @@
 //  - WDT / PANIC / BROWNOUT / SOFTWARE (np. OTA): powrot do ostatniego stanu (pamiec RTC).
 //  - 3 awaryjne restarty bez 10 min stabilnej pracy: pompy OFF.
 // 5.7R (#75): czasy w uint32_t (bez zmiany dzialania na ESP32), logi przez CC_LOG, bez nadmiarowych sprawdzen MQTT.
+// 5.7R (#78): awaria DS18B20, AHT20, BMP280 lub INA219 = SENSOR_FAIL ("Problem sterownika"); przy bledzie odczytu DS18B20
+//   temperatura nie jest publikowana (HA zostaje z ostatnim dobrym odczytem), od 3. bledu None.
 // 5.6R (#63): NOWY SCHEMAT tematow i encji (prefiks "basen" zamiast "kolektor"): stan basen/<klucz>, polecenie
 // basen/<klucz>/set, diagnostyka basen/diagnostics/<klucz>, dostepnosc basen/status, unique_id esp32_basen_<klucz>.
 // Nowe urzadzenie w HA ("Sterownik basenu"); stare encje i urzadzenie usun recznie (MQTT Explorer / HA).
@@ -103,6 +105,8 @@ const uint8_t czujnikZaKolektorem[8]   = { 0x28, 0xC8, 0x44, 0x77, 0xB0, 0x24, 0
 bool ahtAvailable = false;
 bool bmpAvailable = false;
 bool dsBeforeAvailable = false;
+int flagSensorFail = -1;          // #78: awaria ktoregokolwiek czujnika -> SENSOR_FAIL ("Problem sterownika"), bez wplywu na sterowanie
+char sensorFailText[48] = "";    // #78: ostatnio zgloszona lista (log tylko przy zmianie)
 bool dsAfterAvailable = false;
 
 float tempBefore = NAN;
@@ -560,10 +564,15 @@ void startSensorCycle(uint32_t now) {
 }
 
 // Precyzja liczb (5.6R): temperatury 2 miejsca (jak w 5.5R; HA wyswietla 1), wilgotnosc i cisnienie 1, PV jak w 5.5R.
+// #78 (N-9): przy bledzie odczytu DS18B20 (1-2 z rzedu, wartosc jeszcze wazna dla sterowania) nie publikujemy:
+// HA zostaje z ostatnim dobrym odczytem i jego czasem; od DS_FAIL_LIMIT bledow "None".
+bool dsStale(int8_t idx) { return idx >= 0 && waterSensors.valid(idx) && waterSensors.failStreak(idx) > 0; }
+
 bool publishCurrentSensorStates() {
   bool ok = true;
-  ok &= app.publishFloat(K_TEMP_BEFORE, tempBefore, dsBeforeAvailable, 2);
-  ok &= app.publishFloat(K_TEMP_AFTER, tempAfter, dsAfterAvailable, 2);
+  bool staleBefore = dsStale(dsBeforeIdx), staleAfter = dsStale(dsAfterIdx);
+  if (!staleBefore) ok &= app.publishFloat(K_TEMP_BEFORE, tempBefore, dsBeforeAvailable, 2);
+  if (!staleAfter) ok &= app.publishFloat(K_TEMP_AFTER, tempAfter, dsAfterAvailable, 2);
   if (rainPercent >= 0) {
     ok &= app.publishInt(K_RAIN_PCT, rainPercent);
     ok &= app.publishOnOff(K_RAIN, rainDetected);
@@ -577,7 +586,7 @@ bool publishCurrentSensorStates() {
   ok &= app.publishFloat(K_PV_CURRENT, pvCurrentMa, pvOk, 1);
   ok &= app.publishInt(K_IRRADIANCE, (long)irradianceWm2, pvOk);
   bool dtOk = dsBeforeAvailable && dsAfterAvailable;
-  ok &= app.publishFloat(K_DT, tempAfter - tempBefore, dtOk, 2);
+  if (!staleBefore && !staleAfter) ok &= app.publishFloat(K_DT, tempAfter - tempBefore, dtOk, 2);
   return ok;
 }
 
@@ -588,7 +597,7 @@ void updateWaterSensor(int8_t idx, const char* label, float& temp, bool& availab
   temp = available ? waterSensors.value(idx) : NAN;
   if (idx >= 0 && waterSensors.failStreak(idx) > 0) {
     CC_LOG("[CZUJNIK] DS18B20 %s: blad odczytu (%u z rzedu)%s.\n", label, (unsigned)waterSensors.failStreak(idx),
-                  available ? ", zostaje ostatnia wartosc" : "");
+                  available ? ", zostaje ostatnia wartosc (bez publikacji)" : "");
   }
 }
 
@@ -618,10 +627,30 @@ void retryUnavailableI2CSensors(uint32_t now) {
   }
 }
 
+// #78: SENSOR_FAIL, gdy niedostepny ktorykolwiek czujnik (DS18B20 po DS_FAIL_LIMIT bledach, I2C po I2C_FAIL_LIMIT albo brak
+// przy starcie). Tylko informacja: sterowanie reaguje na brak danych samo (PoolSolarLogic: brak PV / brak dT).
+void updateSensorFlag() {
+  char t[sizeof(sensorFailText)] = "";
+  auto add = [&](bool fail, const char* name) {
+    if (fail) snprintf(t + strlen(t), sizeof(t) - strlen(t), "%s%s", t[0] ? ", " : "", name);
+  };
+  add(dsBeforeIdx < 0 || waterSensors.failed(dsBeforeIdx), "DS przed");
+  add(dsAfterIdx < 0 || waterSensors.failed(dsAfterIdx), "DS za");
+  add(!ahtAvailable, "AHT20");
+  add(!bmpAvailable, "BMP280");
+  add(!pvAvailable, "INA219");
+  if (strcmp(t, sensorFailText) != 0) {
+    CC_LOG("[CZUJNIK] Awaria czujnikow: %s\n", t[0] ? t : "brak");
+    snprintf(sensorFailText, sizeof(sensorFailText), "%s", t);
+  }
+  if (flagSensorFail >= 0) selfDiag.setAppFlag((uint8_t)flagSensorFail, t[0] != '\0');
+}
+
 void processSensorMeasurements(uint32_t now) {
   retryUnavailableI2CSensors(now);
   if (now - lastSensorCycle >= SENSOR_INTERVAL_MS) startSensorCycle(now);
   finishWaterTemperatureConversion();
+  updateSensorFlag();
 }
 
 // =====================================================
@@ -729,6 +758,7 @@ void setup() {
 
   // Moduly ControllerCore: Wi-Fi, OTA, self-diagnostyka, diagnostyka, discovery, sesja MQTT, konsola.
   app.begin(cfg);
+  flagSensorFail = selfDiag.addAppFlag("SENSOR_FAIL");   // #78
   setupDiagnostics();
   cmdSand = app.addCommand(K_SAND);                     // basen/pompa_piaskowa/set (ON/OFF)
   cmdMode = app.addCommand(K_MODE, CcCmdKind::Text);    // basen/tryb_obiegowej/set (auto / reczne ON / reczne OFF)

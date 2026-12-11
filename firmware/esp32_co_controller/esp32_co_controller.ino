@@ -8,7 +8,8 @@
 // Wymaga biblioteki CcSecrets (wspolny plik z haslami: Dokumenty/Arduino/libraries/CcSecrets/src/CcSecrets.h).
 //
 // 1.5R: ControllerCore 1.7.0; stan pompy publikowany co PUMP_PUBLISH_MS liczone od millis() (#71);
-//   polecenia konsoli czujniki i czujnik_zasilania (#73).
+//   polecenia konsoli czujniki i czujnik_zasilania (#73); awaria czujnika powrotu = SENSOR_FAIL (bez wplywu na pompe),
+//   przy bledzie odczytu DS18B20 temperatura nie jest publikowana, od 3. bledu None (#78).
 // 1.4R (#27, #63): ControllerCore 1.6.0 (CcApp, wspolny schemat). Tematy: stan co/<klucz>, polecenie co/<klucz>/set,
 //   diagnostyka co/diagnostics/<klucz>; unique_id esp32_co_<klucz>. Zmienione: co/pompa_reczne (bylo co/state/reczne,
 //   co/cmd/reczne), co/nastawa (co/state/nastawa, co/cmd/nastawa), co/pompa_powod (co/pompa/powod). Konsola: Serial albo co/konsola.
@@ -29,7 +30,8 @@
 //   * ZASILANIE: przypisanie przy pierwszym uruchomieniu. Jesli na magistrali jest DOKLADNIE JEDEN czujnik
 //     i nie ma zapisanego adresu, zostaje zapamietany (NVS) jako czujnik zasilania.
 //   * POWROT: kazdy inny czujnik znaleziony przy starcie. Gdy go nie ma (zaslepka), encje powrotu i DeltaT
-//     w ogole nie sa tworzone, a brak czujnika powrotu NIE jest awaria. Po podlaczeniu drugiego czujnika
+//     w ogole nie sa tworzone, a brak czujnika powrotu przy starcie NIE jest awaria (awaria
+//     czujnika powrotu wykrytego przy starcie = SENSOR_FAIL, #78, pompa bez zmian). Po podlaczeniu drugiego czujnika
 //     wystarczy zrestartowac sterownik (przycisk EN lub OTA).
 //   * Dwa czujniki przy pierwszym uruchomieniu (brak zapisanego adresu) = nie wiadomo, ktory jest zasilaniem:
 //     SENSOR_FAIL (pompa ON). Podlacz wtedy tylko czujnik zasilania i zrestartuj.
@@ -379,16 +381,23 @@ bool pubPump() {
   if (ok) { lastPublishedReason = logic.reason(); reasonPublishedOnce = true; lastPumpPublish = millis(); }
   return ok;
 }
+// #78 (N-9): przy bledzie odczytu (1-2 z rzedu, wartosc jeszcze wazna dla sterowania) nie publikujemy: HA zostaje
+// z ostatnim dobrym odczytem i jego czasem; od 3. bledu "None" i SENSOR_FAIL.
+static bool dsStale(int idx) { return idx >= 0 && ds.valid(idx) && ds.failStreak(idx) > 0; }
+
 bool pubMeasurements() {
   bool sv = supplyAssigned && ds.valid(supplyIdx);
   float s = sv ? ds.value(supplyIdx) : 0;
-  bool ok = app.publishFloat(K_SUPPLY, s, sv, 1);
+  bool staleS = supplyAssigned && dsStale(supplyIdx);
+  bool ok = true;
+  if (!staleS) ok &= app.publishFloat(K_SUPPLY, s, sv, 1);
   ok &= app.publishFloat(K_TREND, supplyTrend.perMin(), supplyTrend.valid(), 2);
   if (returnPresent) {
     bool rv = ds.valid(returnIdx);
     float r = rv ? ds.value(returnIdx) : 0;
-    ok &= app.publishFloat(K_RETURN, r, rv, 1);
-    ok &= app.publishFloat(K_DELTA, s - r, sv && rv, 1);
+    bool staleR = dsStale(returnIdx);
+    if (!staleR) ok &= app.publishFloat(K_RETURN, r, rv, 1);
+    if (!staleS && !staleR) ok &= app.publishFloat(K_DELTA, s - r, sv && rv, 1);
   }
   return ok;
 }
@@ -501,7 +510,8 @@ void controlStep(uint32_t now) {
   }
   if (mqtt.ready() && (!reasonPublishedOnce || logic.reason() != lastPublishedReason)) pubPump();
 
-  selfDiag.setAppFlag((uint8_t)flagSensorFail, in.sensorFail);
+  // #78: awaria czujnika powrotu tez = SENSOR_FAIL, ale o pompie decyduje tylko czujnik zasilania (in.sensorFail)
+  selfDiag.setAppFlag((uint8_t)flagSensorFail, in.sensorFail || (returnPresent && ds.failed(returnIdx)));
   selfDiag.setAppFlag((uint8_t)flagOverheat, logic.overheat());
 
   idleCounter.set(logic.idleSeconds());

@@ -15,7 +15,7 @@
 //     w pasie +-SPREAD_CM wokol mediany; blok dobry, gdy w pasie jest co najmniej MIN_GOOD_SAMPLES probek,
 //   - wynik -> szambo/odleglosc, szambo/poziom, szambo/napelnienie, szambo/objetosc (retained),
 //   - bledny blok: wynik NIE jest publikowany ponownie (w HA zostaje ostatni z jego czasem), proba po RETRY_INTERVAL_MS;
-//     FAIL_BLOCKS_LIMIT kolejnych bledow = flaga LEVEL_FAIL ("Problem sterownika") i puste stany pomiarow,
+//     FAIL_BLOCKS_LIMIT kolejnych bledow = flaga SENSOR_FAIL ("Problem sterownika") i puste stany pomiarow,
 //   - pierwszy blok zaraz po starcie (nie czeka na Wi-Fi/MQTT); wynik idzie w synchronizacji sesji.
 //   Zbiornik o stalym przekroju: objetosc = napelnienie * TANK_CAPACITY_M3 (inny ksztalt = krzywa, osobny ticket).
 // Konsola (Serial albo szambo/konsola): zmierz | surowe | pomiar | encje | usun <typ> <klucz> | discovery | pomoc
@@ -73,7 +73,7 @@ constexpr float    DIST_MIN_CM         = 20.0f;                  // martwa stref
 constexpr float    DIST_MAX_CM         = SENSOR_TO_FULL_CM + TANK_HEIGHT_CM + 30.0f;   // dalej niz dno + 30 cm = odrzucone
 constexpr float    SPREAD_CM           = 3.0f;                   // pas wokol mediany
 constexpr uint8_t  MIN_GOOD_SAMPLES    = 8;                      // min. probek w pasie (z 15)
-constexpr uint8_t  FAIL_BLOCKS_LIMIT   = 6;                      // kolejne bledne bloki -> LEVEL_FAIL (ok. 1 h przy 10 min)
+constexpr uint8_t  FAIL_BLOCKS_LIMIT   = 6;                      // kolejne bledne bloki -> SENSOR_FAIL (ok. 1 h przy 10 min)
 
 // ---------------- WATCHDOG / SELF-DIAGNOSTYKA ----------------
 constexpr uint32_t WDT_TIMEOUT_MS = 15000;
@@ -93,7 +93,7 @@ CcMqttSession& mqtt = app.mqtt;
 CcWifi& wifi = app.wifi;
 CcSelfDiag& selfDiag = app.selfDiag;
 CcDiagnostics& diag = app.diag;
-int flagLevelFail = -1;
+int flagSensorFail = -1;
 
 // ---------------- STAN POMIARU ----------------
 SzFilterParams filterParams;
@@ -154,9 +154,9 @@ void finishBlock(uint32_t now) {
            (unsigned)failCounter.consecutive, (unsigned)FAIL_BLOCKS_LIMIT);
   }
   if (flagChanged) {
-    CC_LOG("[POMIAR] Awaria czujnika poziomu: %s\n", failCounter.failed() ? "TAK (LEVEL_FAIL)" : "koniec");
+    CC_LOG("[POMIAR] Awaria czujnika poziomu: %s\n", failCounter.failed() ? "TAK (SENSOR_FAIL)" : "koniec");
   }
-  if (flagLevelFail >= 0) selfDiag.setAppFlag((uint8_t)flagLevelFail, failCounter.failed());
+  if (flagSensorFail >= 0) selfDiag.setAppFlag((uint8_t)flagSensorFail, failCounter.failed());
   app.publishDiagnosticsNow();   // stan pomiaru, probki, bledy (tylko przy gotowej sesji)
 }
 
@@ -336,7 +336,7 @@ void setup() {
 
   // Moduly ControllerCore: Wi-Fi, OTA, self-diagnostyka, diagnostyka, discovery, sesja MQTT, konsola.
   app.begin(cfg);
-  flagLevelFail = selfDiag.addAppFlag("LEVEL_FAIL");
+  flagSensorFail = selfDiag.addAppFlag("SENSOR_FAIL");
   setupDiagnostics();
   mqtt.onSync(syncStates);
   app.onDiscovery(publishDiscovery);

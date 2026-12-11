@@ -1,5 +1,5 @@
 // Scenariusz awarii czujnika szamba na komputerze (atrapy): dobry pomiar -> odlaczony czujnik (brak echa) ->
-// po FAIL_BLOCKS_LIMIT blednych blokach flaga LEVEL_FAIL ("Problem sterownika") i puste stany pomiarow ->
+// po FAIL_BLOCKS_LIMIT blednych blokach flaga SENSOR_FAIL ("Problem sterownika") i puste stany pomiarow ->
 // czujnik wraca, "zmierz" z konsoli -> wynik i koniec problemu. Pojedynczy blad nie publikuje starego wyniku.
 #include "sh_common.h"
 #include <string>
@@ -44,10 +44,10 @@ int main() {
   CHECK(countTopic("szambo/napelnienie", mark) == 0, "pojedynczy blad opublikowal wynik");
   CHECK(last("szambo/diagnostics/problem") == "OFF", "problem po pojedynczym bledzie");
 
-  // kolejne proby co 10 min: po 6 blednych blokach LEVEL_FAIL i puste stany
+  // kolejne proby co 10 min: po 6 blednych blokach SENSOR_FAIL i puste stany
   runMs(55UL * 60UL * 1000UL);
   CHECK(last("szambo/diagnostics/problem") == "ON", "brak Problemu sterownika po 6 bledach");
-  CHECK(last("szambo/diagnostics/problem_reason").find("LEVEL_FAIL") != std::string::npos, "opis problemu bez LEVEL_FAIL");
+  CHECK(last("szambo/diagnostics/problem_reason").find("SENSOR_FAIL") != std::string::npos, "opis problemu bez SENSOR_FAIL");
   CHECK(last("szambo/diagnostics/bledy_pomiaru") == "6" || last("szambo/diagnostics/bledy_pomiaru") == "7", "licznik bledow");
   CHECK(countPub("szambo/napelnienie", "None", mark) >= 1 && last("szambo/napelnienie") == "None", "brak pustego stanu napelnienia");
   CHECK(last("szambo/odleglosc") == "None" && last("szambo/objetosc") == "None", "brak pustych stanow pomiarow");
@@ -60,7 +60,7 @@ int main() {
   CHECK(last("szambo/napelnienie").rfind("5", 0) == 0, "brak wyniku po powrocie czujnika");
   CHECK(last("szambo/diagnostics/stan_pomiaru") == "OK", "stan pomiaru po powrocie");
   CHECK(last("szambo/diagnostics/bledy_pomiaru") == "0", "licznik bledow po powrocie");
-  CHECK(last("szambo/diagnostics/problem_reason").find("LEVEL_FAIL") == std::string::npos, "LEVEL_FAIL po powrocie");
+  CHECK(last("szambo/diagnostics/problem_reason").find("SENSOR_FAIL") == std::string::npos, "SENSOR_FAIL po powrocie");
 
   // surowe probki ostatniego bloku: naglowek + 3 linie po 5 probek (bez retained)
   mark = g_mqttLog.size();
