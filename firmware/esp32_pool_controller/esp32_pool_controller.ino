@@ -187,7 +187,6 @@ int cmdSand = -1, cmdMode = -1;                // indeksy tematow polecen (z app
 // PUBLIKACJA MQTT – retained state (CcApp: basen/<klucz>, brak wartosci = None)
 // =====================================================
 bool publishPumpStates() {
-  if (!mqtt.connected()) return false;
   bool a = app.publishOnOff(K_SAND, pumpSandState);
   bool b = app.publishOnOff(K_CIRC, pumpCirculationState);
   return a && b;
@@ -206,13 +205,13 @@ void setPump(uint8_t pump, bool turnOn, bool publishState = true) {
     pumpSandState = turnOn;
     savePumpsToRtc();
     CC_LOG("[POMPA] Piaskowa: %s\n", turnOn ? "ON" : "OFF");
-    if (publishState && mqtt.connected()) app.publishOnOff(K_SAND, turnOn);
+    if (publishState) app.publishOnOff(K_SAND, turnOn);
   } else if (pump == 1) {
     digitalWrite(RELAY_OBIEGOWA, turnOn ? HIGH : LOW);
     pumpCirculationState = turnOn;
     savePumpsToRtc();
     CC_LOG("[POMPA] Obiegowa: %s\n", turnOn ? "ON" : "OFF");
-    if (publishState && mqtt.connected()) app.publishOnOff(K_CIRC, turnOn);
+    if (publishState) app.publishOnOff(K_CIRC, turnOn);
   }
 }
 
@@ -272,7 +271,6 @@ uint32_t lockoutMinutes() {
 
 // Stan automatyki do HA (tryb, stan, pozostala blokada). Tylko przez CcMqttSession.
 bool publishSolarStates() {
-  if (!mqtt.connected()) return false;
   uint32_t lockMin = lockoutMinutes();
   bool ok = app.publishText(K_MODE, solarModeText(solar.mode()));
   ok &= app.publishText(K_SOLAR, solarStateText(solar.state()));
@@ -570,7 +568,6 @@ void startSensorCycle(uint32_t now) {
 
 // Precyzja liczb (5.6R): temperatury 2 miejsca (jak w 5.5R; HA wyswietla 1), wilgotnosc i cisnienie 1, PV jak w 5.5R.
 bool publishCurrentSensorStates() {
-  if (!mqtt.connected()) return false;
   bool ok = true;
   ok &= app.publishFloat(K_TEMP_BEFORE, tempBefore, dsBeforeAvailable, 2);
   ok &= app.publishFloat(K_TEMP_AFTER, tempAfter, dsAfterAvailable, 2);
