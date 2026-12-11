@@ -114,13 +114,13 @@ bool publishValveState(uint8_t index) {
 // =====================================================
 void closeValve(uint8_t index, bool publishState = true) {
   if (index >= RELAY_COUNT) return;
-  Serial.printf("[INFO] Zamykanie zaworu %u\n", (unsigned)(index + 1));
+  CC_LOG("[INFO] Zamykanie zaworu %u\n", (unsigned)(index + 1));
   bool wasOpen = relayState[index];
   digitalWrite(relayPins[index], HIGH);
   relayState[index] = false;
   valveOpenTime[index] = 0;
   if (wasOpen && publishState) publishValveState(index);
-  Serial.printf("[INFO] Zawor %u ZAMKNIETY.\n", (unsigned)(index + 1));
+  CC_LOG("[INFO] Zawor %u ZAMKNIETY.\n", (unsigned)(index + 1));
 }
 
 // =====================================================
@@ -130,11 +130,11 @@ void emergencyShutdown() {
   if (emergencyShutdownTriggered) return;
   emergencyShutdownTriggered = true;
   mqtt.clearQueue();
-  Serial.println();
-  Serial.println("================================");
-  Serial.println("[ALARM] AWARYJNE ZAMYKANIE!");
-  Serial.println("[ALARM] Brak Wi-Fi lub MQTT przez 5 minut.");
-  Serial.println("================================");
+  CC_LOG("\n");
+  CC_LOG("================================\n");
+  CC_LOG("[ALARM] AWARYJNE ZAMYKANIE!\n");
+  CC_LOG("[ALARM] Brak Wi-Fi lub MQTT przez 5 minut.\n");
+  CC_LOG("================================\n");
 
   for (uint8_t i = 0; i < RELAY_COUNT; i++) {
     closeValve(i, false);
@@ -146,7 +146,7 @@ void emergencyShutdown() {
       ccWatchdog.feed();
     }
   }
-  Serial.println("[ALARM] Wszystkie zawory ustawione na OFF.");
+  CC_LOG("[ALARM] Wszystkie zawory ustawione na OFF.\n");
 }
 
 // =====================================================
@@ -157,12 +157,12 @@ void openValve(uint8_t index) {
 
   // Powtorne OPEN nie moze przedluzyc czasu otwarcia.
   if (relayState[index]) {
-    Serial.printf("[INFO] Zawor %u jest juz otwarty; timer bez zmian.\n", (unsigned)(index + 1));
+    CC_LOG("[INFO] Zawor %u jest juz otwarty; timer bez zmian.\n", (unsigned)(index + 1));
     publishValveState(index);
     return;
   }
 
-  Serial.printf("[INFO] Otwieranie zaworu %u\n", (unsigned)(index + 1));
+  CC_LOG("[INFO] Otwieranie zaworu %u\n", (unsigned)(index + 1));
   for (uint8_t i = 0; i < RELAY_COUNT; i++) {
     if (i != index && relayState[i]) closeValve(i);
   }
@@ -174,7 +174,7 @@ void openValve(uint8_t index) {
   // Ponowna kontrola blokady po czasie przelaczenia.
   for (uint8_t i = 0; i < RELAY_COUNT; i++) {
     if (i != index && relayState[i]) {
-      Serial.println("[SAFETY] Przerwano otwieranie: inny zawor nadal ma stan ON.");
+      CC_LOG("[SAFETY] Przerwano otwieranie: inny zawor nadal ma stan ON.\n");
       return;
     }
   }
@@ -183,7 +183,7 @@ void openValve(uint8_t index) {
   digitalWrite(relayPins[index], LOW);
   relayState[index] = true;
   publishValveState(index);
-  Serial.printf("[INFO] Zawor %u OTWARTY.\n", (unsigned)(index + 1));
+  CC_LOG("[INFO] Zawor %u OTWARTY.\n", (unsigned)(index + 1));
 }
 
 // =====================================================
@@ -214,7 +214,7 @@ void executeValveCommand(uint8_t topicIndex, bool open) {
 // Encje diagnostyczne biblioteki (uptime, heap, Wi-Fi, reset, self-diag, MQTT) publikuje CcApp po zaworach.
 // =====================================================
 bool publishDiscovery() {
-  Serial.println("[HA] Publikowanie konfiguracji Discovery...");
+  CC_LOG("[HA] Publikowanie konfiguracji Discovery...\n");
   for (uint8_t i = 0; i < RELAY_COUNT; i++) {
     ccWatchdog.feed();
     char key[16];
@@ -232,11 +232,11 @@ bool publishDiscovery() {
     valve.reportsPosition = 0;
     valve.deviceClass = "water";
     if (!app.publishEntity(valve)) {
-      Serial.printf("[HA] Blad publikacji Discovery zaworu %u\n", (unsigned)(i + 1));
+      CC_LOG("[HA] Blad publikacji Discovery zaworu %u\n", (unsigned)(i + 1));
       return false;
     }
   }
-  Serial.println("[HA] Discovery zaworow opublikowane.");
+  CC_LOG("[HA] Discovery zaworow opublikowane.\n");
   return true;
 }
 
@@ -247,7 +247,7 @@ bool publishDiscovery() {
 bool syncValveStates() {
   for (uint8_t i = 0; i < RELAY_COUNT; i++) {
     if (!publishValveState(i)) {
-      Serial.printf("[MQTT] Synchronizacja przerwana na stanie zaworu %u.\n", (unsigned)(i + 1));
+      CC_LOG("[MQTT] Synchronizacja przerwana na stanie zaworu %u.\n", (unsigned)(i + 1));
       return false;
     }
     ccWatchdog.feed();
@@ -262,9 +262,9 @@ bool syncValveStates() {
 void checkValveTimers(uint32_t now) {
   for (uint8_t i = 0; i < RELAY_COUNT; i++) {
     if (relayState[i] && (now - valveOpenTime[i] >= MAX_OPEN_TIME_MS)) {
-      Serial.printf("[BEZPIECZENSTWO] Zawor %u przekroczyl 30 minut!\n", (unsigned)(i + 1));
+      CC_LOG("[BEZPIECZENSTWO] Zawor %u przekroczyl 30 minut!\n", (unsigned)(i + 1));
       closeValve(i);
-      Serial.printf("[BEZPIECZENSTWO] Zawor %u automatycznie zamkniety.\n", (unsigned)(i + 1));
+      CC_LOG("[BEZPIECZENSTWO] Zawor %u automatycznie zamkniety.\n", (unsigned)(i + 1));
     }
   }
 }
@@ -285,20 +285,20 @@ void checkCommunication(uint32_t now) {
       disconnectStartTime = now;
       // Nie wykonuj po reconnect polecen zakolejkowanych przed utrata lacznosci.
       mqtt.clearQueue();
-      Serial.println();
-      Serial.println("[ALARM] Utrata Wi-Fi lub MQTT.");
-      Serial.println("[INFO] Rozpoczeto odliczanie 5 minut.");
+      CC_LOG("\n");
+      CC_LOG("[ALARM] Utrata Wi-Fi lub MQTT.\n");
+      CC_LOG("[INFO] Rozpoczeto odliczanie 5 minut.\n");
     }
     if (!emergencyShutdownTriggered && (now - disconnectStartTime >= MAX_DISCONNECT_TIME_MS)) {
       emergencyShutdown();
     }
   } else if (isDisconnected) {
     uint32_t disconnectedTime = now - disconnectStartTime;
-    Serial.printf("[INFO] Komunikacja odzyskana. Czas: %lu sekund.\n", (unsigned long)(disconnectedTime / 1000UL));
+    CC_LOG("[INFO] Komunikacja odzyskana. Czas: %lu sekund.\n", (unsigned long)(disconnectedTime / 1000UL));
     isDisconnected = false;
     // Nie odtwarzamy poprzedniego stanu zaworow.
     emergencyShutdownTriggered = false;
-    Serial.println("[INFO] Sterownik wznowil normalna prace; zawory pozostaja OFF po shutdown.");
+    CC_LOG("[INFO] Sterownik wznowil normalna prace; zawory pozostaja OFF po shutdown.\n");
   }
 }
 
@@ -306,29 +306,29 @@ void checkCommunication(uint32_t now) {
 // DIAGNOSTYKA - log szeregowy co 5 min (CcApp wywoluje przed publikacja diagnostyki do HA; jej brak nie blokuje zaworow)
 // =====================================================
 void logDiagnostics() {
-  Serial.println();
-  Serial.printf("----- DIAGNOSTYKA ESP32 %s -----\n", FW_VERSION);
-  Serial.printf("Uptime: %llu s\n", (unsigned long long)(esp_timer_get_time() / 1000000ULL));
-  Serial.printf("Wolny heap: %u B\n", (unsigned)ESP.getFreeHeap());
-  Serial.printf("Minimalny wolny heap: %u B\n", (unsigned)ESP.getMinFreeHeap());
-  Serial.printf("Najwiekszy wolny blok: %u B\n", (unsigned)ESP.getMaxAllocHeap());
-  Serial.printf("Wi-Fi: %s | reconnecty: %lu\n", wifi.connected() ? "OK" : "BRAK", (unsigned long)wifi.reconnectCount());
-  Serial.printf("MQTT: %s | reconnecty: %lu\n", mqtt.connected() ? "OK" : "BRAK", (unsigned long)mqtt.reconnectCount());
-  Serial.printf("Kolejka MQTT: %u/%u | odrzucone polecenia: %lu\n", mqtt.queueCount(), CcMqttSession::queueSize(), (unsigned long)mqtt.droppedCount());
+  CC_LOG("\n");
+  CC_LOG("----- DIAGNOSTYKA ESP32 %s -----\n", FW_VERSION);
+  CC_LOG("Uptime: %llu s\n", (unsigned long long)(esp_timer_get_time() / 1000000ULL));
+  CC_LOG("Wolny heap: %u B\n", (unsigned)ESP.getFreeHeap());
+  CC_LOG("Minimalny wolny heap: %u B\n", (unsigned)ESP.getMinFreeHeap());
+  CC_LOG("Najwiekszy wolny blok: %u B\n", (unsigned)ESP.getMaxAllocHeap());
+  CC_LOG("Wi-Fi: %s | reconnecty: %lu\n", wifi.connected() ? "OK" : "BRAK", (unsigned long)wifi.reconnectCount());
+  CC_LOG("MQTT: %s | reconnecty: %lu\n", mqtt.connected() ? "OK" : "BRAK", (unsigned long)mqtt.reconnectCount());
+  CC_LOG("Kolejka MQTT: %u/%u | odrzucone polecenia: %lu\n", mqtt.queueCount(), CcMqttSession::queueSize(), (unsigned long)mqtt.droppedCount());
   for (uint8_t i = 0; i < RELAY_COUNT; i++) {
-    Serial.printf("Zawor %u: %s\n", (unsigned)(i + 1), relayState[i] ? "ON" : "OFF");
+    CC_LOG("Zawor %u: %s\n", (unsigned)(i + 1), relayState[i] ? "ON" : "OFF");
   }
-  Serial.printf("Powod resetu: %s | licznik startow: %lu\n", CcReset::reasonText(), (unsigned long)CcReset::bootCount());
+  CC_LOG("Powod resetu: %s | licznik startow: %lu\n", CcReset::reasonText(), (unsigned long)CcReset::bootCount());
   {
     char discReason[40];
     wifi.formatDisconnectReason(discReason, sizeof(discReason));
-    Serial.printf("RSSI: %d dBm | ostatnie rozlaczenie Wi-Fi: %s\n", wifi.rssi(), discReason);
+    CC_LOG("RSSI: %d dBm | ostatnie rozlaczenie Wi-Fi: %s\n", wifi.rssi(), discReason);
     char reason[48];
     selfDiag.reasonText(reason, sizeof(reason));
-    Serial.printf("Self-diag: %s (%s) | najdluzsza petla: %lu ms\n",
+    CC_LOG("Self-diag: %s (%s) | najdluzsza petla: %lu ms\n",
                   selfDiag.active() ? "PROBLEM" : "OK", reason, (unsigned long)selfDiag.loopWindowMax());
   }
-  Serial.println("---------------------------------");
+  CC_LOG("---------------------------------\n");
 }
 
 // =====================================================
@@ -344,13 +344,13 @@ void setup() {
     valveOpenTime[i] = 0;
   }
 
-  Serial.begin(115200);
+  ccSerialBegin(115200);
   delay(2000); // Przerwa, żeby serial monitor zaczął pokazywać dane
-  Serial.println();
-  Serial.println("================================");
-  Serial.printf(" ESP32 IRRIGATION CONTROLLER %s\n", FW_VERSION);
-  Serial.println("================================");
-  Serial.println("[START] Wszystkie wyjscia ustawione na OFF.");
+  CC_LOG("\n");
+  CC_LOG("================================\n");
+  CC_LOG(" ESP32 IRRIGATION CONTROLLER %s\n", FW_VERSION);
+  CC_LOG("================================\n");
+  CC_LOG("[START] Wszystkie wyjscia ustawione na OFF.\n");
   // Konfiguracja ControllerCore (CcApp, #27). Licznik startow w domyslnej przestrzeni NVS ("cc"/"boots", jak od 3.x).
   CcAppConfig cfg;
   cfg.prefix = DEVICE_PREFIX;
@@ -393,8 +393,8 @@ void setup() {
   app.onDiscovery(publishDiscovery);
   app.onDiagnosticsLog(logDiagnostics);
 
-  Serial.println("[START] Inicjalizacja zakonczona.");
-  Serial.println("[START] Sterownik gotowy do pracy.");
+  CC_LOG("[START] Inicjalizacja zakonczona.\n");
+  CC_LOG("[START] Sterownik gotowy do pracy.\n");
 }
 
 // =====================================================
