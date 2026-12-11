@@ -90,11 +90,21 @@ static bool ccElapsed(uint32_t now, uint32_t since, uint32_t ms) {
   return d >= 0 && (uint32_t)d >= ms;
 }
 
+// #82 (B-1): roznica ze znakiem jest jednoznaczna tylko do ok. 24,8 dnia; starszy znacznik wygladalby na "z przyszlosci"
+// i zapis czekalby kolejne ~24,8 dnia. Dlatego znacznik starszy niz CC_TIME_HOLD_MS dociagamy do tej wartosci
+// (wystarczy, ze loop() dziala czesciej niz co ok. 12 dni). Opoznienia zapisu musza byc krotsze niz CC_TIME_HOLD_MS.
+static const uint32_t CC_TIME_HOLD_MS = 0x40000000UL;   // ok. 12,4 dnia
+static void ccHoldAge(uint32_t now, uint32_t& since) {
+  if ((int32_t)(now - since) > (int32_t)CC_TIME_HOLD_MS) since = now - CC_TIME_HOLD_MS;
+}
+
 void CcSettings::loop(uint32_t now) {
   bool due = false;
   for (uint8_t i = 0; i < _count; i++) {
+    ccHoldAge(now, _items[i].changedAt);
     if (_items[i].dirty && ccElapsed(now, _items[i].changedAt, _delay)) due = true;
   }
+  ccHoldAge(now, _lastFail);
   if (!due) return;
   if (_failed && !ccElapsed(now, _lastFail, _delay)) return;   // po bledzie ponawiamy dopiero po kolejnym opoznieniu
   commit(now);
@@ -144,6 +154,7 @@ bool CcCounter::commit(uint32_t now) {
 }
 
 void CcCounter::loop(uint32_t now) {
+  ccHoldAge(now, _lastCommit);   // #82 (B-1): licznik bez zmian przez >24,8 dnia nie moze odsunac zapisu o kolejne ~24,8 dnia
   if (_dirty && ccElapsed(now, _lastCommit, _interval)) commit(now);   // #71: jak CcSettings (flush() ustawia millis())
 }
 

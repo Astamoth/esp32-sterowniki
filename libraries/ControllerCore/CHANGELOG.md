@@ -13,6 +13,11 @@ wystarczy przebudowa z nową biblioteką.
 - #71: `CcSettings::loop()` i `CcCounter::loop()` liczą upływ czasu ze znakiem. Gdy szkic podaje `now` z początku obiegu, a `set()` dostał
   późniejszy `millis()` (polecenie MQTT wykonane w `loopBegin()`), zapis do NVS czeka teraz pełne opóźnienie (wcześniej szedł od razu,
   bo różnica bez znaku się przekręcała). API bez zmian.
+- #82 (B-1, z przeglądu wydania): poprawka do #71. Różnica ze znakiem jest jednoznaczna tylko do ok. 24,8 dnia, więc licznik bez zmian
+  dłużej (np. postój pompy CO przy stałej wartości) odsuwał zapis po zmianie o kolejne ~24,8 dnia zamiast `commitIntervalMs`; to samo
+  `CcSettings` po nieudanym zapisie. `loop()` dociąga teraz znaczniki starsze niż ok. 12,4 dnia (2^30 ms), więc po długim postoju zapis
+  idzie jak przed 1.7.0 (od razu po zmianie, najpóźniej po okresie). Wymaganie: `loop()` co najmniej raz na ok. 12 dni, opóźnienia krótsze
+  niż 12 dni. API bez zmian.
 - #74: `CcSelfDiag::setHeldFlag(flaga, on)` i flaga `NoWdt` („NO_WDT”): trzymana poza `update()`, wchodzi do `active()`, `mask()`
   i `reasonText()`. `CcApp::begin()` ustawia ją, gdy watchdog nie wystartował, więc encja „Problem” w HA pokazuje brak watchdoga
   (np. po OTA z błędną konfiguracją). `CcWatchdog::begin()` zeruje `enabled()` przed próbą.
@@ -28,7 +33,7 @@ wystarczy przebudowa z nową biblioteką.
 - #75 (A-2): `CcApp::logDiagnostics()`: wspólna część logu Serial co `diagnosticsIntervalMs` (wersja, uptime, powód resetu, licznik
   startów, heap, Wi-Fi z RSSI i ostatnim rozłączeniem, MQTT z kolejką, self-diag z najdłuższą pętlą). Hook `onDiagnosticsLog` dopisuje
   tylko linie szkicu. Zmiana formatu logu Serial (tematy MQTT bez zmian).
-- Testy: `test_v17` (w tym regresja #71, #74 i #77). Atrapa `millis()` z opcjonalnym przyrostem na wywołanie (`g_millisTick`, #72);
+- Testy: `test_v17` (w tym regresja #71, #74, #77 i #82 B-1: 30 dni bez zmian, także przez przepełnienie `millis()`). Atrapa `millis()` z opcjonalnym przyrostem na wywołanie (`g_millisTick`, #72);
   `EXTRA_FLAGS` w `extras/host_test/run.sh` (np. sanitizery w CI).
 
 ## 1.6.0

@@ -1,4 +1,4 @@
-// Testy ControllerCore 1.7.0: zerowanie licznika startow z konsoli (#67).
+// Testy ControllerCore 1.7.0: zerowanie licznika startow z konsoli (#67), uplyw czasu w CcSettings/CcCounter (#71, #82).
 #include <vector>
 #include <string>
 #include <cstdio>
@@ -131,6 +131,62 @@ int main() {
     CHECK(c.writeCount() == 1);
     c.loop(260000);
     CHECK(c.writeCount() == 2);
+  }
+
+  printf("[test] CcSettings/CcCounter: zapis po dlugim postoju bez zmian (>24,8 dnia, #82 B-1)\n");
+  {
+    const uint32_t MIN = 60000UL, H = 3600000UL, DAY = 24UL * H;
+    // CcCounter (jak idleCounter w CO): stala wartosc przez 30 dni, potem zmiana -> zapis najpozniej po okresie
+    for (uint32_t start : {1000UL, 0xFFFFFFFFUL - 5UL * DAY}) {   // takze przez przepelnienie millis()
+      Preferences::reset();
+      g_millis = start;
+      CcCounter c; c.begin("co", "idle_s", H);
+      c.load();
+      c.set(100);
+      uint32_t t = start;
+      for (uint32_t i = 0; i < 61; i++) { t += MIN; c.loop(t); }
+      CHECK(c.writeCount() == 1 && Preferences::db["co/idle_s"] == 100);
+      for (uint32_t i = 0; i < 30UL * 24UL * 60UL; i++) { t += MIN; c.loop(t); }   // 30 dni bez zmian
+      CHECK(c.writeCount() == 1);
+      c.set(200);
+      uint32_t setAt = t;
+      while (c.writeCount() == 1 && t - setAt <= 2 * H) { t += MIN; c.loop(t); }
+      CHECK(c.writeCount() == 2 && Preferences::db["co/idle_s"] == 200 && t - setAt <= H);
+    }
+
+    // CcSettings: nieudany zapis, wartosc wraca do zapisanej (_failed zostaje), 30 dni, nowa zmiana -> zapis po opoznieniu
+    Preferences::reset();
+    CcSettings st; st.begin("co", 10000);
+    int k = st.add("on_temp", 300, 200, 400);
+    st.load();
+    uint32_t t = 5000;
+    Preferences::failBegin = true;
+    st.set((uint8_t)k, 305, t);
+    t += 11000; st.loop(t);
+    CHECK(st.errorCount() == 1 && st.dirty());
+    st.set((uint8_t)k, 300, t);                     // z powrotem do zapisanej: bez zapisu
+    Preferences::failBegin = false;
+    CHECK(!st.dirty());
+    for (uint32_t i = 0; i < 30UL * 24UL * 60UL; i++) { t += MIN; st.loop(t); }
+    st.set((uint8_t)k, 310, t);
+    uint32_t setAt = t;
+    while (st.writeCount() == 0 && t - setAt <= 60000UL) { t += 1000; st.loop(t); }
+    CHECK(st.writeCount() == 1 && Preferences::db["co/on_temp"] == 310 && t - setAt <= 11000);
+
+    // CcSettings: NVS niedostepny przez 30 dni (zmiana czeka), po naprawie zapis w ciagu opoznienia
+    Preferences::reset();
+    CcSettings sf; sf.begin("co", 10000);
+    int kf = sf.add("on_temp", 300, 200, 400);
+    sf.load();
+    t = 7000;
+    Preferences::failBegin = true;
+    sf.set((uint8_t)kf, 320, t);
+    for (uint32_t i = 0; i < 30UL * 24UL * 60UL; i++) { t += MIN; sf.loop(t); }
+    CHECK(sf.writeCount() == 0 && sf.dirty() && sf.errorCount() > 1000);
+    Preferences::failBegin = false;
+    uint32_t okAt = t;
+    while (sf.writeCount() == 0 && t - okAt <= 60000UL) { t += 1000; sf.loop(t); }
+    CHECK(sf.writeCount() == 1 && Preferences::db["co/on_temp"] == 320 && t - okAt <= 11000);
   }
 
   printf("[test] CcApp: watchdog nieaktywny = Problem sterownika z NO_WDT (#74)\n");
