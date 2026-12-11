@@ -35,9 +35,11 @@ class CcRemoteValue {
 
  private:
   // Wiek w ms; gdy odczyt przyszedl juz PO chwili "now" (czas pobrany na poczatku obiegu loop()), wiek = 0.
-  uint32_t age(uint32_t now) const { return ccAgeMs(now, _lastMs); }
+  // #82: znacznik dociagany (CcTime.h), inaczej po ok. 24,8 dnia bez danych wiek wracalby do 0 i stara wartosc
+  // znow bylaby "wazna". Wiek rosnie najwyzej do CC_TIME_HOLD_MS (ok. 12,4 dnia); staleMs musi byc krotsze.
+  uint32_t age(uint32_t now) const { ccHoldAge(now, _lastMs); return ccAgeMs(now, _lastMs); }
   float _value = 0;
-  uint32_t _lastMs = 0;
+  mutable uint32_t _lastMs = 0;
   uint32_t _staleMs;
   bool _valid = false;
   bool _online = true;

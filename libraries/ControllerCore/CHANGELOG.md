@@ -39,6 +39,9 @@ wystarczy przebudowa z nową biblioteką.
   `CC_TIME_HOLD_MS` z jedną regułą upływu czasu (bez znaku w szkicach, ze znakiem tylko dla znaczników „z przyszłości” w tym samym
   obiegu, dociąganie znaczników mogących stać dłużej niż 24,8 dnia). Używają go `CcSettings`, `CcCounter` i `CcRemoteValue`
   (wcześniej dwie osobne kopie). Refaktor bez zmiany zachowania.
+- #82 (znalezione przy R-1, ta sama pułapka co B-1): `CcRemoteValue` po ok. 24,8 dnia bez nowej danej (źródło nie zgłosiło `offline`)
+  liczyło wiek od nowa i stara wartość znów była „ważna” (w CO: odczyty basenu na ekranie). Znacznik jest teraz dociągany: `ageMs()`
+  rośnie najwyżej do `CC_TIME_HOLD_MS` (ok. 12,4 dnia), `staleMs` musi być krótsze. Bez wpływu na sterowanie.
 - Testy: `test_v17` (w tym regresja #71, #74, #77 i #82 B-1: 30 dni bez zmian, także przez przepełnienie `millis()`). Atrapa `millis()` z opcjonalnym przyrostem na wywołanie (`g_millisTick`, #72);
   `EXTRA_FLAGS` w `extras/host_test/run.sh` (np. sanitizery w CI).
 

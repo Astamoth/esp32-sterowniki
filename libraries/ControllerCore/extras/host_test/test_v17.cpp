@@ -144,6 +144,17 @@ int main() {
     since = 9000; ccHoldAge(8000, since); CHECK(since == 9000);                 // z przyszlosci: bez zmian
   }
 
+  printf("[test] CcRemoteValue: brak danych dluzej niz 24,8 dnia nie przywraca starej wartosci (#82)\n");
+  {
+    CcRemoteValue rv(120000UL);
+    uint32_t t = 0xFFFFFFFFUL - 3600000UL;                          // takze przez przepelnienie millis()
+    CHECK(rv.onPayload((const uint8_t*)"21.5", 4, t) && rv.valid(t));
+    bool everValid = false;
+    for (uint32_t i = 0; i < 30UL * 24UL * 60UL; i++) { t += 60000UL; if (i >= 2 && rv.valid(t)) everValid = true; }   // 30 dni bez danych
+    CHECK(!everValid && !rv.valid(t) && rv.ageMs(t) == CC_TIME_HOLD_MS);
+    CHECK(rv.onPayload((const uint8_t*)"22", 2, t + 5) && rv.valid(t) && rv.ageMs(t) == 0);   // nowa dana w tym obiegu
+  }
+
   printf("[test] CcSettings/CcCounter: zapis po dlugim postoju bez zmian (>24,8 dnia, #82 B-1)\n");
   {
     const uint32_t MIN = 60000UL, H = 3600000UL, DAY = 24UL * H;
