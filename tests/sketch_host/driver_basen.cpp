@@ -17,6 +17,10 @@ int main() {
   SH_CHECK(shStart(), "sesja MQTT niegotowa");
   SH_CHECK(g_pinLevel[SAND] == LOW && g_pinLevel[CIRC] == LOW, "po zimnym starcie pompa wlaczona");
   SH_CHECK(shLast("basen/diagnostics/pompy_po_resecie") == "POWER_OFF", "pompy_po_resecie po zimnym starcie");
+  // #78: atrapy nie maja czujnikow (DS18B20, AHT20, BMP280, INA219) -> SENSOR_FAIL; sterowanie pomp bez zmian (nizej)
+  shRunMs(30000);
+  SH_CHECK(shLast("basen/diagnostics/problem_reason").find("SENSOR_FAIL") != std::string::npos, "brak SENSOR_FAIL przy braku czujnikow");
+  SH_CHECK(shLast("basen/temp_przed") == "None" && shLast("basen/temp_za") == "None", "temperatury bez czujnikow nie None");
 
   // polecenia: piaskowa ON, obiegowa recznie ON; bledne odrzucone
   uint32_t dropped = app.mqtt.droppedCount();

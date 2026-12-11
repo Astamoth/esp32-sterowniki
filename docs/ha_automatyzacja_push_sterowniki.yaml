@@ -47,8 +47,8 @@ actions:
                 'fragmentacja pamięci', 'HEAP_LEAK': 'podejrzenie wycieku
                 pamięci', 'SLOW_LOOP': 'zbyt długa pętla (ryzyko restartu)',
                 'WEAK_WIFI': 'słaby sygnał Wi-Fi', 'SENSOR_FAIL': 'awaria
-                czujnika temperatury', 'OVERHEAT': 'przegrzanie (alarm 80 °C)',
-                'LEVEL_FAIL': 'awaria czujnika poziomu szamba', 'NO_WDT':
+                czujnika (szczegóły w logu sterownika)', 'OVERHEAT': 'przegrzanie (alarm 80 °C)',
+                'NO_WDT':
                 'watchdog nieaktywny (sterownik nie zrestartuje się sam po zawieszeniu)'}
                 %} {% set out = namespace(items=[]) %} {% for r in
                 reason_raw.split(',') if r and r not in ['OK', 'unknown',
