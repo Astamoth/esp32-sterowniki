@@ -22,7 +22,7 @@
 // 5.7R (#75): czasy w uint32_t (bez zmiany dzialania na ESP32), logi przez CC_LOG, bez nadmiarowych sprawdzen MQTT.
 // 5.7R (#78): awaria DS18B20, AHT20, BMP280 lub INA219 = SENSOR_FAIL ("Problem sterownika"); przy bledzie odczytu DS18B20
 //   temperatura nie jest publikowana (HA zostaje z ostatnim dobrym odczytem), od 3. bledu None.
-// 5.7R (#82): poprawki z przegladu wydania: komentarz WEAK_WIFI (D-2).
+// 5.7R (#82): poprawki z przegladu wydania: komentarz WEAK_WIFI (D-2); wspolna obsluga bledu odczytu I2C (R-3).
 // 5.6R (#63): NOWY SCHEMAT tematow i encji (prefiks "basen" zamiast "kolektor"): stan basen/<klucz>, polecenie
 // basen/<klucz>/set, diagnostyka basen/diagnostics/<klucz>, dostepnosc basen/status, unique_id esp32_basen_<klucz>.
 // Nowe urzadzenie w HA ("Sterownik basenu"); stare encje i urzadzenie usun recznie (MQTT Explorer / HA).
@@ -427,6 +427,16 @@ void recoverI2CBus() {
   Wire.setTimeOut(50);
 }
 
+// #82 (R-3): wspolna obsluga blednego odczytu czujnika I2C (AHT20, BMP280, INA219). Od I2C_FAIL_LIMIT kolejnych bledow
+// czujnik jest niedostepny (ponowna inicjalizacja przez retryUnavailableI2CSensors()), a magistrala odzyskiwana.
+void noteI2CReadFail(const char* name, uint8_t& failCount, bool& available) {
+  CC_LOG("[CZUJNIK] Niepoprawny odczyt %s.\n", name);
+  if (++failCount < I2C_FAIL_LIMIT) return;
+  failCount = 0;
+  available = false;
+  recoverI2CBus();
+}
+
 // INA219: odczyt rejestrow przez Wire (bez dodatkowej biblioteki).
 // Konfiguracja: zakres 16 V, PGA /1 (+-40 mV), bocznik usredniany 128 probek (68 ms), tryb: tylko bocznik, ciagly.
 // Rejestr napiecia bocznika ma zawsze LSB 10 uV; przy 0,1 Ohm daje to 0,1 mA.
@@ -483,12 +493,7 @@ void readPv() {
   } else {
     pvValid = false;
     pvCurrentMa = NAN;
-    CC_LOG("[CZUJNIK] Niepoprawny odczyt INA219.\n");
-    if (++pvFailCount >= I2C_FAIL_LIMIT) {
-      pvFailCount = 0;
-      pvAvailable = false;   // ponowna inicjalizacja przez retryUnavailableI2CSensors()
-      recoverI2CBus();
-    }
+    noteI2CReadFail("INA219", pvFailCount, pvAvailable);
   }
 }
 
@@ -533,12 +538,7 @@ void startSensorCycle(uint32_t now) {
     } else {
       airTemperature = NAN;
       airHumidity = NAN;
-      CC_LOG("[CZUJNIK] Niepoprawny odczyt AHT20.\n");
-      if (++ahtFailCount >= I2C_FAIL_LIMIT) {
-        ahtFailCount = 0;
-        ahtAvailable = false; // ponowna inicjalizacja przez retryUnavailableI2CSensors()
-        recoverI2CBus();
-      }
+      noteI2CReadFail("AHT20", ahtFailCount, ahtAvailable);
     }
   } else {
     airTemperature = NAN;
@@ -552,12 +552,7 @@ void startSensorCycle(uint32_t now) {
       bmpFailCount = 0;
     } else {
       pressureHPa = NAN;
-      CC_LOG("[CZUJNIK] Niepoprawny odczyt BMP280.\n");
-      if (++bmpFailCount >= I2C_FAIL_LIMIT) {
-        bmpFailCount = 0;
-        bmpAvailable = false;
-        recoverI2CBus();
-      }
+      noteI2CReadFail("BMP280", bmpFailCount, bmpAvailable);
     }
   } else {
     pressureHPa = NAN;
