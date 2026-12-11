@@ -1,12 +1,13 @@
 // =====================================================
-// ESP32-C6 CO CONTROLLER 1.1R  (sterownik pompy obiegowej CO, kuchnia kaflowa z plaszczem wodnym)
+// ESP32-C6 CO CONTROLLER 1.5R  (sterownik pompy obiegowej CO, kuchnia kaflowa z plaszczem wodnym)
 // =====================================================
-// Plytka: nanoESP32-C6 v1.0. Biblioteki: ControllerCore 1.6.0, PubSubClient, LovyanGFX 1.3.0.
+// Plytka: nanoESP32-C6 v1.0. Biblioteki: ControllerCore 1.7.0, PubSubClient, LovyanGFX 1.3.0.
 // Arduino IDE (Narzedzia): Plytka "ESP32C6 Dev Module", USB CDC On Boot: Enabled,
 //   Partition Scheme: wybierz schemat z OTA i ok. 1,9 MB na aplikacje (np. "Minimal SPIFFS (1.9MB APP with OTA...)"),
 //   bo firmware z LovyanGFX i Wi-Fi jest wiekszy od domyslnej partycji.
 // Wymaga biblioteki CcSecrets (wspolny plik z haslami: Dokumenty/Arduino/libraries/CcSecrets/src/CcSecrets.h).
 //
+// 1.5R: ControllerCore 1.7.0; stan pompy publikowany co PUMP_PUBLISH_MS liczone od millis() (#71).
 // 1.4R (#27, #63): ControllerCore 1.6.0 (CcApp, wspolny schemat). Tematy: stan co/<klucz>, polecenie co/<klucz>/set,
 //   diagnostyka co/diagnostics/<klucz>; unique_id esp32_co_<klucz>. Zmienione: co/pompa_reczne (bylo co/state/reczne,
 //   co/cmd/reczne), co/nastawa (co/state/nastawa, co/cmd/nastawa), co/pompa_powod (co/pompa/powod). Konsola: Serial albo co/konsola.
@@ -43,7 +44,7 @@
 #include "CoPresence.h"
 #include "CoDisplay.h"
 
-constexpr const char* FW_VERSION = "1.4R";
+constexpr const char* FW_VERSION = "1.5R";
 
 // WEAK_WIFI (ControllerCore 1.4): RSSI ponizej tej wartosci przez 5 min = "Problem sterownika" (0 = wylaczone).
 constexpr int16_t SELFDIAG_WEAK_RSSI_DBM = -80;
@@ -51,7 +52,7 @@ constexpr int16_t SELFDIAG_WEAK_RSSI_DBM = -80;
 // ===================================================================
 // WIFI / MQTT / OTA
 // ===================================================================
-// Dane dostepowe z biblioteki CcSecrets (wspolny plik z haslami dla wszystkich kontrolerow, zob. extras/CcSecrets).
+// Dane dostepowe z biblioteki CcSecrets (wspolny plik z haslami dla wszystkich kontrolerow, zob. templates/CcSecrets w repozytorium).
 // Uwaga: include musi byc bezwarunkowy (w #if __has_include IDE nie znajdzie biblioteki).
 #include <CcSecrets.h>
 const char* WIFI_SSID     = CC_WIFI_SSID;

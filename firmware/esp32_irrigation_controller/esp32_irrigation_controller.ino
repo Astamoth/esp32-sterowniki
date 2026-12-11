@@ -1,15 +1,16 @@
-#include <ControllerCore.h>   // biblioteka ControllerCore >= 1.6.0 (3.6R: CcApp, wspolny schemat tematow)
+#include <ControllerCore.h>   // biblioteka ControllerCore >= 1.7.0 (3.7R)
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <ctype.h>
 #include <esp_timer.h>
 
 // =====================================================
-// ESP32 IRRIGATION CONTROLLER 3.6R
-// Wymaga ControllerCore 1.6.0: fasada CcApp (licznik startow, watchdog, Wi-Fi, OTA, self-diagnostyka, diagnostyka HA,
+// ESP32 IRRIGATION CONTROLLER 3.7R
+// Wymaga ControllerCore 1.7.0: fasada CcApp (licznik startow, watchdog, Wi-Fi, OTA, self-diagnostyka, diagnostyka HA,
 // discovery, sesja MQTT, konsola) i wspolny schemat tematow (#27, #63).
 // Sterowanie zaworami BEZ zmian wzgledem 2.2R: blokada, break-before-make, limit 30 min,
 // awaryjne zamkniecie po 5 min bez lacznosci.
+// 3.7R (#75): czasy w uint32_t (bez zmiany dzialania na ESP32), logi przez CC_LOG.
 // 3.6R (#63): NOWY SCHEMAT tematow i encji (prefiks "nawadnianie" zamiast "esp32_irrigation_controller_v2"):
 // stan zaworu nawadnianie/zawor_01 (open/closed), polecenie nawadnianie/zawor_01/set (OPEN/CLOSE), dostepnosc
 // nawadnianie/status, unique_id esp32_nawadnianie_zawor_01. Nowe urzadzenie w HA ("Sterownik nawadniania"); stare usun
@@ -28,7 +29,7 @@
 // Po resecie wszystkie zawory sa zamkniete (stan bezpieczny), bez przywracania stanu.
 // =====================================================
 
-constexpr const char* FW_VERSION = "3.6R";
+constexpr const char* FW_VERSION = "3.7R";
 
 // ===================================================================
 // WIFI / MQTT / OTA - dane z biblioteki CcSecrets (wspolne dla wszystkich kontrolerow)

@@ -1,4 +1,4 @@
-#include <ControllerCore.h>   // biblioteka ControllerCore >= 1.6.0 (5.6R: CcApp, wspolny schemat tematow)
+#include <ControllerCore.h>   // biblioteka ControllerCore >= 1.7.0 (5.7R)
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <Adafruit_AHTX0.h>
@@ -10,8 +10,8 @@
 #include "PoolSolarLogic.h"   // automatyka pompy obiegowej (ticket #57), testy: tests/pool_solar_logic
 
 // =====================================================
-// ESP32 POOL CONTROLLER 5.6R
-// Wymaga ControllerCore 1.6.0: fasada CcApp (licznik startow, watchdog, Wi-Fi, OTA, self-diagnostyka, diagnostyka HA,
+// ESP32 POOL CONTROLLER 5.7R
+// Wymaga ControllerCore 1.7.0: fasada CcApp (licznik startow, watchdog, Wi-Fi, OTA, self-diagnostyka, diagnostyka HA,
 // discovery, sesja MQTT, konsola) i wspolny schemat tematow (#27, #63).
 // Platforma docelowa: ESP32-WROOM-32U, Arduino-ESP32 3.x
 // Przekazniki pomp: aktywne HIGH (HIGH=ON, LOW=OFF).
@@ -20,6 +20,7 @@
 //  - POWERON / reset przyciskiem EN: pompy OFF.
 //  - WDT / PANIC / BROWNOUT / SOFTWARE (np. OTA): powrot do ostatniego stanu (pamiec RTC).
 //  - 3 awaryjne restarty bez 10 min stabilnej pracy: pompy OFF.
+// 5.7R (#75): czasy w uint32_t (bez zmiany dzialania na ESP32), logi przez CC_LOG, bez nadmiarowych sprawdzen MQTT.
 // 5.6R (#63): NOWY SCHEMAT tematow i encji (prefiks "basen" zamiast "kolektor"): stan basen/<klucz>, polecenie
 // basen/<klucz>/set, diagnostyka basen/diagnostics/<klucz>, dostepnosc basen/status, unique_id esp32_basen_<klucz>.
 // Nowe urzadzenie w HA ("Sterownik basenu"); stare encje i urzadzenie usun recznie (MQTT Explorer / HA).
@@ -33,7 +34,7 @@
 // i temat kolektor/cmd/obiegowa usuniete; czy pompa pracuje, widac w stanie automatyki. Automatyka dziala bez Wi-Fi i MQTT.
 // =====================================================
 
-constexpr const char* FW_VERSION = "5.6R";
+constexpr const char* FW_VERSION = "5.7R";
 
 // WEAK_WIFI (ControllerCore 1.4): RSSI ponizej tej wartosci przez 5 min = "Problem sterownika" (0 = wylaczone).
 constexpr int16_t SELFDIAG_WEAK_RSSI_DBM = -80;

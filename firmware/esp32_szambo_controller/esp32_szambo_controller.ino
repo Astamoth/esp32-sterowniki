@@ -1,7 +1,7 @@
 // =====================================================
 // ESP32 SZAMBO CONTROLLER 1.0R  (pomiar poziomu szamba, #68)
 // =====================================================
-// Plytka: ESP-WROOM-32 (Arduino IDE: "ESP32 Dev Module", Arduino-ESP32 3.x). Biblioteki: ControllerCore 1.6.0, PubSubClient.
+// Plytka: ESP-WROOM-32 (Arduino IDE: "ESP32 Dev Module", Arduino-ESP32 3.x). Biblioteki: ControllerCore 1.7.0, PubSubClient.
 // Wymaga biblioteki CcSecrets (wspolny plik z haslami: Dokumenty/Arduino/libraries/CcSecrets/src/CcSecrets.h).
 //
 // CZUJNIK: wodoodporny ultradzwiekowy RCWL-1655 w trybie GPIO (zgodny z HC-SR04: Trig/Echo).
@@ -21,7 +21,7 @@
 // Konsola (Serial albo szambo/konsola): zmierz | surowe | pomiar | encje | usun <typ> <klucz> | discovery | pomoc
 // =====================================================
 
-#include <ControllerCore.h>   // biblioteka ControllerCore >= 1.6.0 (CcApp, wspolny schemat tematow)
+#include <ControllerCore.h>   // biblioteka ControllerCore >= 1.7.0 (CcApp, wspolny schemat tematow)
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <string.h>
