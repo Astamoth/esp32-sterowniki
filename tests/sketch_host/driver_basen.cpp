@@ -7,6 +7,7 @@
 #include "Adafruit_BMP280.h"
 
 extern bool ahtAvailable, bmpAvailable, pvAvailable;   // stan czujnikow I2C ze szkicu
+extern uint8_t ahtFailCount;
 
 static const int SAND = 25, CIRC = 26;
 
@@ -65,7 +66,7 @@ int main() {
   SH_CHECK(g_pinLevel[SAND] == LOW && g_pinLevel[CIRC] == LOW, "pompy wlaczone po zimnym starcie");
   SH_CHECK(shLast("basen/diagnostics/pompy_po_resecie") == "POWER_OFF", "pompy_po_resecie po zimnym starcie");
 
-  // #82 (R-3): czujniki I2C (AHT20, BMP280, INA219) w atrapie: odczyty, po I2C_FAIL_LIMIT (3) kolejnych bledach czujnik
+  // #82 (R-3, D-1): czujniki I2C (AHT20, BMP280, INA219) w atrapie: odczyty, po I2C_FAIL_LIMIT (3) kolejnych bledach czujnik
   // niedostepny i None w HA, powrot po ponownej inicjalizacji (co SENSOR_INIT_RETRY_INTERVAL_MS = 60 s).
   g_ahtPresent = g_bmpPresent = g_inaPresent = true;
   g_inaRegs[1] = 1000;   // rejestr bocznika: 100,0 mA
@@ -76,6 +77,14 @@ int main() {
   SH_CHECK(shLast("basen/cisnienie") == "1013.2", "BMP280: brak odczytu w MQTT");
   SH_CHECK(shLast("basen/pv_prad") == "100.0" && shLast("basen/naslonecznienie") == "870", "INA219: brak odczytu w MQTT");
   g_ahtBad = g_bmpBad = g_inaBad = true;
+  // #82 (D-1): pojedynczy blad odczytu: bez publikacji (HA zostaje z ostatnim dobrym odczytem), czujnik nadal dostepny
+  size_t mark = g_mqttLog.size();
+  for (int i = 0; i < 40 && ahtFailCount == 0; i++) shRunMs(500);
+  shRunMs(2000);
+  SH_CHECK(ahtFailCount == 1 && ahtAvailable && bmpAvailable && pvAvailable, "I2C: czujnik niedostepny po 1. bledzie");
+  SH_CHECK(shCountPub("basen/temp_powietrza", "", mark) == 0 && shCountPub("basen/wilgotnosc", "", mark) == 0 &&
+           shCountPub("basen/cisnienie", "", mark) == 0 && shCountPub("basen/pv_prad", "", mark) == 0 &&
+           shCountPub("basen/naslonecznienie", "", mark) == 0, "I2C: publikacja przy pojedynczym bledzie odczytu");
   shRunMs(3UL * 15000UL + 2000UL);
   SH_CHECK(!ahtAvailable && !bmpAvailable && !pvAvailable, "I2C: czujnik dostepny po 3 bledach");
   SH_CHECK(shLast("basen/temp_powietrza") == "None" && shLast("basen/wilgotnosc") == "None" && shLast("basen/cisnienie") == "None",

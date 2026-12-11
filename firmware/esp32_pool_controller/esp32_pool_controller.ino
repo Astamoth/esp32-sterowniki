@@ -22,7 +22,8 @@
 // 5.7R (#75): czasy w uint32_t (bez zmiany dzialania na ESP32), logi przez CC_LOG, bez nadmiarowych sprawdzen MQTT.
 // 5.7R (#78): awaria DS18B20, AHT20, BMP280 lub INA219 = SENSOR_FAIL ("Problem sterownika"); przy bledzie odczytu DS18B20
 //   temperatura nie jest publikowana (HA zostaje z ostatnim dobrym odczytem), od 3. bledu None.
-// 5.7R (#82): poprawki z przegladu wydania: komentarz WEAK_WIFI (D-2); wspolna obsluga bledu odczytu I2C (R-3).
+// 5.7R (#82): poprawki z przegladu wydania: komentarz WEAK_WIFI (D-2); wspolna obsluga bledu odczytu I2C (R-3);
+//   przy bledzie odczytu AHT20, BMP280 i INA219 brak publikacji jak dla DS18B20, od 3. bledu None (D-1).
 // 5.6R (#63): NOWY SCHEMAT tematow i encji (prefiks "basen" zamiast "kolektor"): stan basen/<klucz>, polecenie
 // basen/<klucz>/set, diagnostyka basen/diagnostics/<klucz>, dostepnosc basen/status, unique_id esp32_basen_<klucz>.
 // Nowe urzadzenie w HA ("Sterownik basenu"); stare encje i urzadzenie usun recznie (MQTT Explorer / HA).
@@ -563,6 +564,9 @@ void startSensorCycle(uint32_t now) {
 // #78 (N-9): przy bledzie odczytu DS18B20 (1-2 z rzedu, wartosc jeszcze wazna dla sterowania) nie publikujemy:
 // HA zostaje z ostatnim dobrym odczytem i jego czasem; od DS_FAIL_LIMIT bledow "None".
 bool dsStale(int8_t idx) { return idx >= 0 && waterSensors.valid(idx) && waterSensors.failStreak(idx) > 0; }
+// #82 (D-1): ta sama zasada dla czujnikow I2C (AHT20, BMP280, INA219): przy bledzie odczytu (1-2 z rzedu) bez publikacji,
+// od I2C_FAIL_LIMIT bledow czujnik niedostepny i "None". Sterowanie bez zmian (PoolSolarLogic dostaje brak PV od razu).
+bool i2cStale(bool available, uint8_t failCount) { return available && failCount > 0; }
 
 bool publishCurrentSensorStates() {
   bool ok = true;
@@ -573,14 +577,18 @@ bool publishCurrentSensorStates() {
     ok &= app.publishInt(K_RAIN_PCT, rainPercent);
     ok &= app.publishOnOff(K_RAIN, rainDetected);
   }
-  ok &= app.publishFloat(K_AIR_TEMP, airTemperature, ahtAvailable, 2);
-  ok &= app.publishFloat(K_AIR_HUM, airHumidity, ahtAvailable, 1);
-  ok &= app.publishFloat(K_PRESSURE, pressureHPa, bmpAvailable, 1);
+  if (!i2cStale(ahtAvailable, ahtFailCount)) {
+    ok &= app.publishFloat(K_AIR_TEMP, airTemperature, ahtAvailable, 2);
+    ok &= app.publishFloat(K_AIR_HUM, airHumidity, ahtAvailable, 1);
+  }
+  if (!i2cStale(bmpAvailable, bmpFailCount)) ok &= app.publishFloat(K_PRESSURE, pressureHPa, bmpAvailable, 1);
 
   // panel PV i zysk kolektora (#57)
-  bool pvOk = pvAvailable && pvValid;
-  ok &= app.publishFloat(K_PV_CURRENT, pvCurrentMa, pvOk, 1);
-  ok &= app.publishInt(K_IRRADIANCE, (long)irradianceWm2, pvOk);
+  if (!i2cStale(pvAvailable, pvFailCount)) {
+    bool pvOk = pvAvailable && pvValid;
+    ok &= app.publishFloat(K_PV_CURRENT, pvCurrentMa, pvOk, 1);
+    ok &= app.publishInt(K_IRRADIANCE, (long)irradianceWm2, pvOk);
+  }
   bool dtOk = dsBeforeAvailable && dsAfterAvailable;
   if (!staleBefore && !staleAfter) ok &= app.publishFloat(K_DT, tempAfter - tempBefore, dtOk, 2);
   return ok;
