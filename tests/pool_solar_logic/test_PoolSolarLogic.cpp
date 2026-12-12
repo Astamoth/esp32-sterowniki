@@ -160,9 +160,42 @@ static void testWrap() {
   CHECK(l.state() == SolarState::Run);
 }
 
+// #92: zmiana parametrow w trakcie pracy, bez zmiany stanu.
+static void testSetParams() {
+  printf("[test] setParams w trakcie pracy (#92)\n");
+  SolarParams p; PoolSolarLogic l; uint32_t t = 0;
+  l.begin(p, false, t);
+  SolarParams q = p; q.sunStartWm2 = 500;
+  l.setParams(q);
+  CHECK(l.params().sunStartWm2 == 500 && l.state() == SolarState::Wait);
+  t = run(l, t, 3 * MIN, in(true, 400));                // ponizej nowego progu: bez startu
+  CHECK(!l.sun() && !l.pumpOn());
+  q.sunStartWm2 = 350; l.setParams(q);                  // obnizenie: potwierdzenie liczy sie od przekroczenia
+  t = run(l, t, MIN + 45 * S, in(true, 400));
+  CHECK(!l.pumpOn());
+  t = run(l, t, 30 * S, in(true, 400));
+  CHECK(l.sun() && l.state() == SolarState::Flush);
+  uint32_t flushStart = t;
+  q.flushMs = 5 * MIN; l.setParams(q);                  // wydluzenie przeplukania
+  t = run(l, t, 4 * MIN, in(true, 400, true, 0));
+  CHECK(l.state() == SolarState::Flush);
+  q.flushMs = 1 * MIN; l.setParams(q);                  // skrocenie ponizej uplywu: ocena dT od razu
+  t = run(l, t, 15 * S, in(true, 400, true, 20));
+  CHECK(l.state() == SolarState::Run && t - flushStart > MIN);
+  q.dtMinTenths = 25; l.setParams(q);                   // nowy prog dT: 2,0 K to za malo
+  t = run(l, t, 3 * MIN + 15 * S, in(true, 400, true, 20));
+  CHECK(l.state() == SolarState::Lockout && !l.pumpOn());
+  uint32_t rem = l.lockoutRemainingMs(t);
+  q.lockoutMs[0] = 1 * MIN; l.setParams(q);             // trwajaca blokada: czas bez zmian
+  CHECK(l.lockoutRemainingMs(t) == rem && l.lockoutLevel() == 1);
+  q.dtMinTenths = 5; l.setParams(q);
+  CHECK(l.state() == SolarState::Lockout && l.mode() == SolarMode::Auto);
+}
+
 int main() {
   testSunStart(); testSunHysteresis(); testFlushAndRun(); testLockoutEscalation();
   testNoStartWithoutSunAfterLockout(); testRestoreOnIgnoresSun(); testSensorFailures(); testModes(); testWrap();
+  testSetParams();
   printf("%d OK, %d FAIL\n", g_pass, g_fail);
   return g_fail ? 1 : 0;
 }

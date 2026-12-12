@@ -5,9 +5,12 @@
 #include "Wire.h"
 #include "Adafruit_AHTX0.h"
 #include "Adafruit_BMP280.h"
+#include "Preferences.h"
+#include "../../firmware/esp32_pool_controller/PoolSolarLogic.h"
 
 extern bool ahtAvailable, bmpAvailable, pvAvailable;   // stan czujnikow I2C ze szkicu
 extern uint8_t ahtFailCount;
+extern PoolSolarLogic solar;                            // #92: parametry automatyki po zmianie z HA
 
 static const int SAND = 25, CIRC = 26;
 
@@ -97,6 +100,44 @@ int main() {
   SH_CHECK(ahtAvailable && bmpAvailable && pvAvailable, "I2C: czujniki nie wrocily po ponownej inicjalizacji");
   SH_CHECK(shLast("basen/temp_powietrza") == "21.50" && shLast("basen/cisnienie") == "1013.2" && shLast("basen/pv_prad") == "100.0",
            "I2C: brak odczytow po powrocie czujnikow");
+
+  // #92: ustawienia automatyki z HA (number config): domyslne, odrzucenie spoza zakresu, przyjecie, kalibracja PV,
+  // zapis do NVS po 10 s, wartosci po restarcie.
+  const char* cfgKeys[] = { "prog_slonca", "kalibracja_pv", "min_zysk_dt", "czas_przeplukania" };
+  for (const char* k : cfgKeys) {
+    std::string d = shLast(std::string("homeassistant/number/basen/") + k + "/config");
+    SH_CHECK(d.find("\"entity_category\":\"config\"") != std::string::npos && d.find("\"mode\":\"box\"") != std::string::npos,
+             "ustawienie automatyki nie jest encja config (#92)");
+  }
+  SH_CHECK(shLast("homeassistant/number/basen/min_zysk_dt/config").find("\"step\":0.1") != std::string::npos, "krok dT nie 0,1");
+  SH_CHECK(shLast("basen/prog_slonca") == "300" && shLast("basen/kalibracja_pv") == "115" &&
+           shLast("basen/min_zysk_dt") == "0.5" && shLast("basen/czas_przeplukania") == "3", "domyslne ustawienia automatyki");
+  size_t cfgMark = g_mqttLog.size();
+  size_t nvsWrites = (size_t)Preferences::writes;
+  shDeliver("basen/prog_slonca/set", "100"); shRunMs(500);
+  shDeliver("basen/czas_przeplukania/set", "11"); shRunMs(500);
+  SH_CHECK(shCountPub("basen/prog_slonca", "300", cfgMark) == 1 && shCountPub("basen/czas_przeplukania", "3", cfgMark) == 1,
+           "wartosc spoza zakresu przyjeta albo pole nie cofniete");
+  SH_CHECK(solar.params().sunStartWm2 == 300 && solar.params().flushMs == 3UL * 60000UL, "odrzucona wartosc zmienila automatyke");
+  shDeliver("basen/prog_slonca/set", "450"); shRunMs(500);
+  shDeliver("basen/min_zysk_dt/set", "1.24"); shRunMs(500);
+  shDeliver("basen/czas_przeplukania/set", "5"); shRunMs(500);
+  SH_CHECK(shLast("basen/prog_slonca") == "450" && shLast("basen/min_zysk_dt") == "1.2" && shLast("basen/czas_przeplukania") == "5",
+           "ustawienia automatyki nie przyjete");
+  SH_CHECK(solar.params().sunStartWm2 == 450 && solar.params().dtMinTenths == 12 && solar.params().flushMs == 5UL * 60000UL,
+           "automatyka bez nowych parametrow");
+  SH_CHECK((size_t)Preferences::writes == nvsWrites, "zapis do NVS przed uplywem 10 s");
+  shDeliver("basen/kalibracja_pv/set", "100"); shRunMs(500);
+  SH_CHECK(Preferences::db.count("pool/pv_ma") == 0, "kalibracja zapisana do NVS przed uplywem 10 s");
+  shRunMs(15500);   // nastepny odczyt PV: 100 mA przy kalibracji 100 mA = 1000 W/m2
+  SH_CHECK(shLast("basen/kalibracja_pv") == "100" && shLast("basen/naslonecznienie") == "1000", "kalibracja PV nie dziala");
+  shRunMs(11000);
+  SH_CHECK(Preferences::db["pool/sun_wm2"] == 450 && Preferences::db["pool/pv_ma"] == 100 && Preferences::db["pool/dt_min"] == 12 &&
+           Preferences::db["pool/flush_min"] == 5, "ustawienia nie zapisane do NVS po 10 s");
+  reset(ESP_RST_POWERON);
+  SH_CHECK(shLast("basen/prog_slonca") == "450" && shLast("basen/kalibracja_pv") == "100" &&
+           shLast("basen/min_zysk_dt") == "1.2" && shLast("basen/czas_przeplukania") == "5", "ustawienia nie przetrwaly restartu");
+  SH_CHECK(solar.params().sunStartWm2 == 450 && solar.params().flushMs == 5UL * 60000UL, "automatyka po restarcie bez ustawien z NVS");
 
   if (g_shFails) return 1;
   printf("scenariusze basenu OK\n");

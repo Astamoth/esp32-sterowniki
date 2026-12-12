@@ -14,6 +14,8 @@
 // Tryby RECZNIE ON / RECZNIE OFF zastepuja automatyke. Wejscie w AUTO: pompa ON = przeplukanie i dT
 // (jak swiezy start), pompa OFF = czekanie na slonce; blokada kasowana.
 // Po resecie: begin() z pompa przywrocona z RTC (ON -> przeplukanie, OFF -> czekanie). Blokada tylko w RAM.
+// setParams() (#92): nowe progi z HA w trakcie pracy, bez zmiany stanu (tryb, stan, blokada i jej czas zostaja);
+// trwajace przeplukanie, potwierdzenie slonca i odliczanie niskiego dT licza sie dalej od swojego poczatku.
 // dT w dziesiatych czesciach K (0,5 K = 5), naslonecznienie w W/m2, czas w ms (roznice odporne na przepelnienie).
 #include <stdint.h>
 
@@ -68,6 +70,10 @@ class PoolSolarLogic {
     _level = 0;
     enterAuto(pumpOn, now);
   }
+
+  // Nowe parametry (#92) dzialaja od nastepnego update(); stan automatyki bez zmian.
+  void setParams(const SolarParams& p) { _p = p; }
+  const SolarParams& params() const { return _p; }
 
   // Zmiana trybu; pumpOn = aktualny stan przekaznika.
   void setMode(SolarMode m, bool pumpOn, uint32_t now) {
