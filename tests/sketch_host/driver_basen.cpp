@@ -10,6 +10,7 @@
 
 extern bool ahtAvailable, bmpAvailable, pvAvailable;   // stan czujnikow I2C ze szkicu
 extern uint8_t ahtFailCount;
+extern char sensorFailText[48];                         // #83: lista czujnikow w awarii z updateSensorFlag()
 extern PoolSolarLogic solar;                            // #92: parametry automatyki po zmianie z HA
 
 static const int SAND = 25, CIRC = 26;
@@ -92,12 +93,18 @@ int main() {
            shCountPub("basen/naslonecznienie", "", mark) == 0, "I2C: publikacja przy pojedynczym bledzie odczytu");
   shRunMs(3UL * 15000UL + 2000UL);
   SH_CHECK(!ahtAvailable && !bmpAvailable && !pvAvailable, "I2C: czujnik dostepny po 3 bledach");
+  // #83: awaria kazdego czujnika I2C na liscie SENSOR_FAIL (DS18B20 brak w atrapie, wiec sama flaga nie odroznia awarii I2C)
+  SH_CHECK(strstr(sensorFailText, "AHT20") && strstr(sensorFailText, "BMP280") && strstr(sensorFailText, "INA219"),
+           "I2C: awaria czujnika I2C nie na liscie SENSOR_FAIL");
+  SH_CHECK(shLast("basen/diagnostics/problem_reason").find("SENSOR_FAIL") != std::string::npos, "I2C: brak SENSOR_FAIL");
   SH_CHECK(shLast("basen/temp_powietrza") == "None" && shLast("basen/wilgotnosc") == "None" && shLast("basen/cisnienie") == "None",
            "I2C: brak None po awarii AHT20/BMP280");
   SH_CHECK(shLast("basen/pv_prad") == "None" && shLast("basen/naslonecznienie") == "None", "I2C: brak None po awarii INA219");
   g_ahtBad = g_bmpBad = g_inaBad = false;
   shRunMs(60000UL + 15000UL + 2000UL);
   SH_CHECK(ahtAvailable && bmpAvailable && pvAvailable, "I2C: czujniki nie wrocily po ponownej inicjalizacji");
+  SH_CHECK(!strstr(sensorFailText, "AHT20") && !strstr(sensorFailText, "BMP280") && !strstr(sensorFailText, "INA219"),
+           "I2C: czujnik zostal na liscie SENSOR_FAIL po powrocie (#83)");
   SH_CHECK(shLast("basen/temp_powietrza") == "21.50" && shLast("basen/cisnienie") == "1013.2" && shLast("basen/pv_prad") == "100.0",
            "I2C: brak odczytow po powrocie czujnikow");
 
