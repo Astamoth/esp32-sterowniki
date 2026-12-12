@@ -3,14 +3,14 @@
 // Logika bez sprzetu (testy na komputerze). Zasady (#89):
 //  - czujnik steruje od startu: start liczy sie jak chwila obecnosci, wiec po restarcie bez ruchu ekran gasnie po offDelayMs
 //    (po zaniku zasilania pod nieobecnosc domownikow ekran nie swieci bez konca);
-//  - override (przelacznik "Podswietlenie" w HA): ON = swieci zawsze; licznik braku obecnosci liczy dalej niezaleznie,
+//  - override (przelacznik "Podswietlenie ekranu CO" w HA): ON = swieci zawsze; licznik braku obecnosci liczy dalej niezaleznie,
 //    wiec po OFF ekran gasnie od razu, jesli od ostatniej obecnosci minelo offDelayMs.
 // Awarii LD2410B nie da sie wykryc (#78): przy martwym czujniku obejscie to override ON.
 #include <stdint.h>
 
 class PresenceBacklight {
  public:
-  uint32_t offDelayMs = 10000UL;   // brak obecnosci przez tyle = gasimy
+  uint32_t offDelayMs = 5000UL;    // brak obecnosci przez tyle = gasimy (szkic ustawia BACKLIGHT_OFF_DELAY_MS)
 
   void begin(uint32_t now) { _lastHigh = now; _presenceOn = true; }
 

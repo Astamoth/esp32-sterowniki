@@ -8,7 +8,8 @@
 // Wymaga biblioteki CcSecrets (wspolny plik z haslami: Dokumenty/Arduino/libraries/CcSecrets/src/CcSecrets.h).
 //
 // 1.5R (#89): podswietlenie od startu wg czujnika obecnosci (bez stanu "wlaczone do pierwszego impulsu": po restarcie bez ruchu
-//   gasnie po BACKLIGHT_OFF_DELAY_MS); przelacznik HA "Podswietlenie" (co/podswietlenie): ON = swieci zawsze, po restarcie OFF.
+//   gasnie po BACKLIGHT_OFF_DELAY_MS, skroconym z 10 s do 5 s); przelacznik HA "Podswietlenie ekranu CO" (co/podswietlenie):
+//   ON = swieci zawsze, po restarcie OFF.
 // 1.5R: ControllerCore 1.7.0; stan pompy publikowany co PUMP_PUBLISH_MS liczone od millis() (#71);
 //   polecenia konsoli czujniki i czujnik_zasilania (#73); awaria czujnika powrotu = SENSOR_FAIL (bez wplywu na pompe),
 //   przy bledzie odczytu DS18B20 temperatura nie jest publikowana, od 3. bledu None (#78).
@@ -82,7 +83,8 @@ constexpr uint8_t ONE_WIRE_PIN = 2;   // DS18B20
 constexpr uint8_t TFT_SCK = 21, TFT_MOSI = 19, TFT_CS = 18, TFT_DC = 22, TFT_RST = 23;
 constexpr uint8_t TFT_LED = 1;        // podswietlenie (wprost na wyprowadzenie LED wyswietlacza); HIGH = wlaczone
 constexpr uint8_t PRESENCE_PIN = 6;   // LD2410B, wyjscie OUT (3,3 V, HIGH = obecnosc); pin 1 sensora (ticket #54)
-constexpr uint32_t BACKLIGHT_OFF_DELAY_MS = 10000UL;   // brak obecnosci przez tyle = podswietlenie wylaczone
+constexpr uint32_t BACKLIGHT_OFF_DELAY_MS = 5000UL;    // brak obecnosci przez tyle = podswietlenie wylaczone; LD2410B sam
+                                                       // trzyma OUT ok. 5 s po ruchu, wiec efektywnie ok. 10 s (#89)
 constexpr uint8_t TFT_T_CS = 10;      // dotyk nieaktywny: HIGH
 constexpr uint8_t TFT_T_IRQ = 11;
 
@@ -170,7 +172,7 @@ TrendCalc supplyTrend;
 TrendHysteresis supplyTrendDir;
 PresenceBacklight presence;   // podswietlenie wg obecnosci (#54, #89); bez czujnika (OUT nigdy HIGH) gasnie po starcie
 bool backlightOn = true;
-bool backlightForced = false;   // #89: przelacznik "Podswietlenie" (ON = swieci zawsze); po restarcie zawsze OFF
+bool backlightForced = false;   // #89: przelacznik "Podswietlenie ekranu CO" (ON = swieci zawsze); po restarcie zawsze OFF
 int supplyIdx = -1, returnIdx = -1;
 bool supplyAssigned = false, returnPresent = false, supplyAmbiguous = false;
 uint8_t supplyRom[8] = {0};
@@ -425,7 +427,7 @@ bool publishDiscovery() {
   e.payloadOn = "ON"; e.payloadOff = "OFF"; e.stateOn = "ON"; e.stateOff = "OFF"; e.icon = "mdi:pump";
   ok &= app.publishEntity(e);
 
-  e = CcHaDiscovery::entity("switch", K_BACKLIGHT, "Podświetlenie", true);   // #89: ON = swieci zawsze, OFF = wg obecnosci
+  e = CcHaDiscovery::entity("switch", K_BACKLIGHT, "Podświetlenie ekranu CO", true);   // #89: ON = swieci zawsze, OFF = wg obecnosci
   e.payloadOn = "ON"; e.payloadOff = "OFF"; e.stateOn = "ON"; e.stateOff = "OFF"; e.icon = "mdi:monitor-shimmer";
   ok &= app.publishEntity(e);
 

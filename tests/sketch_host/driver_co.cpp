@@ -1,6 +1,6 @@
 // Scenariusze sterownika CO na komputerze (#72): brak czujnika zasilania = pompa ON (SENSOR_FAIL) takze bez Wi-Fi i MQTT,
 // nastawa spoza zakresu odrzucona, zapis nastawy do NVS dopiero po opoznieniu (#71), reczne wlaczenie,
-// podswietlenie od startu wg czujnika obecnosci i przelacznik "Podswietlenie" (#89).
+// podswietlenie od startu wg czujnika obecnosci i przelacznik "Podswietlenie ekranu CO" (#89).
 // Atrapa 1-Wire nie ma czujnikow (brak impulsu obecnosci), wiec sterownik widzi awarie czujnika zasilania.
 #include "sh_common.h"
 #include <Preferences.h>
@@ -21,12 +21,14 @@ int main() {
   // #89: po starcie bez obecnosci podswietlenie gasnie (bez czekania na pierwszy impuls), przelacznik po starcie OFF
   SH_CHECK(g_pinLevel[TFT_LED] == LOW, "po starcie bez obecnosci podswietlenie nie zgaslo (#89)");
   SH_CHECK(shLast("co/podswietlenie") == "OFF", "przelacznik Podswietlenie po starcie nie OFF");
+  SH_CHECK(shLast("homeassistant/switch/co/podswietlenie/config").find("\"Podświetlenie ekranu CO\"") != std::string::npos,
+           "nazwa przelacznika w discovery nie \"Podswietlenie ekranu CO\" (D-7 z #82)");
   g_pinLevel[PRESENCE] = HIGH; shRunMs(500);
   SH_CHECK(g_pinLevel[TFT_LED] == HIGH, "obecnosc nie zapala podswietlenia");
-  g_pinLevel[PRESENCE] = LOW; shRunMs(9000);
-  SH_CHECK(g_pinLevel[TFT_LED] == HIGH, "podswietlenie zgaslo przed 10 s bez obecnosci");
+  g_pinLevel[PRESENCE] = LOW; shRunMs(4000);
+  SH_CHECK(g_pinLevel[TFT_LED] == HIGH, "podswietlenie zgaslo przed 5 s bez obecnosci");
   shRunMs(2000);
-  SH_CHECK(g_pinLevel[TFT_LED] == LOW, "podswietlenie nie zgaslo 10 s po obecnosci");
+  SH_CHECK(g_pinLevel[TFT_LED] == LOW, "podswietlenie nie zgaslo 5 s po obecnosci");
   shDeliver("co/podswietlenie/set", "ON"); shRunMs(500);
   SH_CHECK(shLast("co/podswietlenie") == "ON", "przelacznik Podswietlenie ON bez potwierdzenia");
   shRunMs(60000);
