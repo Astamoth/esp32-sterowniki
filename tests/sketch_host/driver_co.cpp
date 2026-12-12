@@ -17,6 +17,8 @@ int main() {
   SH_CHECK(shLast("co/pompa_powod") == "SENSOR_FAIL", "powod pracy pompy nie SENSOR_FAIL");
   SH_CHECK(shLast("co/diagnostics/problem_reason").find("SENSOR_FAIL") != std::string::npos, "brak SENSOR_FAIL w opisie problemu");
   SH_CHECK(shLast("co/temp_zasilanie") == "None", "temperatura zasilania nie None");
+  SH_CHECK(shLast("homeassistant/sensor/co/pompa_powod/config").find("entity_category") == std::string::npos,
+           "stan pompy CO jako encja diagnostyczna (#85: ma byc sensorem)");
 
   // #89: po starcie bez obecnosci podswietlenie gasnie (bez czekania na pierwszy impuls), przelacznik po starcie OFF
   SH_CHECK(g_pinLevel[TFT_LED] == LOW, "po starcie bez obecnosci podswietlenie nie zgaslo (#89)");

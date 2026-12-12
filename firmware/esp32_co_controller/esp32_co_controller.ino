@@ -10,6 +10,7 @@
 // 1.5R (#89): podswietlenie od startu wg czujnika obecnosci (bez stanu "wlaczone do pierwszego impulsu": po restarcie bez ruchu
 //   gasnie po BACKLIGHT_OFF_DELAY_MS, skroconym z 10 s do 5 s); przelacznik HA "Podswietlenie ekranu CO" (co/podswietlenie):
 //   ON = swieci zawsze, po restarcie OFF.
+// 1.5R (#85): "Stan i powod pracy pompy CO" (co/pompa_powod) jako zwykly sensor, nie diagnostyczny; temat i unique_id bez zmian.
 // 1.5R: ControllerCore 1.7.0; stan pompy publikowany co PUMP_PUBLISH_MS liczone od millis() (#71);
 //   polecenia konsoli czujniki i czujnik_zasilania (#73); awaria czujnika powrotu = SENSOR_FAIL (bez wplywu na pompe),
 //   przy bledzie odczytu DS18B20 temperatura nie jest publikowana, od 3. bledu None (#78).
@@ -450,7 +451,7 @@ bool publishDiscovery() {
   }
 
   e = CcHaDiscovery::entity("sensor", K_PUMP, "Stan i powód pracy pompy CO");
-  e.entityCategory = "diagnostic"; e.icon = "mdi:pump";
+  e.icon = "mdi:pump";   // #85: stan pompy to sensor (jedyna encja CO mowiaca, czy pompa pracuje), nie diagnostyka
   ok &= app.publishEntity(e);
   return ok;
 }

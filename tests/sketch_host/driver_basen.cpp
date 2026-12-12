@@ -23,6 +23,8 @@ int main() {
   SH_CHECK(shStart(), "sesja MQTT niegotowa");
   SH_CHECK(g_pinLevel[SAND] == LOW && g_pinLevel[CIRC] == LOW, "po zimnym starcie pompa wlaczona");
   SH_CHECK(shLast("basen/diagnostics/pompy_po_resecie") == "POWER_OFF", "pompy_po_resecie po zimnym starcie");
+  SH_CHECK(shLast("homeassistant/sensor/basen/pompy_po_resecie/config").find("\"entity_category\":\"diagnostic\"") != std::string::npos,
+           "pompy_po_resecie nie jest encja diagnostyczna (#85)");
   // #78: atrapy nie maja czujnikow (DS18B20, AHT20, BMP280, INA219) -> SENSOR_FAIL; sterowanie pomp bez zmian (nizej)
   shRunMs(30000);
   SH_CHECK(shLast("basen/diagnostics/problem_reason").find("SENSOR_FAIL") != std::string::npos, "brak SENSOR_FAIL przy braku czujnikow");

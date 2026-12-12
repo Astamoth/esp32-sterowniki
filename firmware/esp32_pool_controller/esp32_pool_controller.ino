@@ -25,6 +25,8 @@
 // 5.7R (#82): poprawki z przegladu wydania: komentarz WEAK_WIFI (D-2); wspolna obsluga bledu odczytu I2C (R-3);
 //   przy bledzie odczytu AHT20, BMP280 i INA219 brak publikacji jak dla DS18B20, od 3. bledu None (D-1);
 //   regula "blad odczytu DS18B20 = bez publikacji" z CcDs18b20::stale() (R-2).
+// 5.7R (#85): "Pompy po ostatnim resecie" jako encja diagnostyczna (mowi o resecie sterownika, nie o swiecie);
+//   temat i unique_id bez zmian.
 // 5.6R (#63): NOWY SCHEMAT tematow i encji (prefiks "basen" zamiast "kolektor"): stan basen/<klucz>, polecenie
 // basen/<klucz>/set, diagnostyka basen/diagnostics/<klucz>, dostepnosc basen/status, unique_id esp32_basen_<klucz>.
 // Nowe urzadzenie w HA ("Sterownik basenu"); stare encje i urzadzenie usun recznie (MQTT Explorer / HA).
@@ -348,7 +350,6 @@ void executeModeCommand(uint8_t index, const char* text) {
 void setupDiagnostics() {
   CcEntry e;
   e = CcEntry(); e.key = "pompy_po_resecie"; e.name = "Pompy po ostatnim resecie"; e.icon = "mdi:pump";
-  e.diagnosticCategory = false;   // w sensorach, nie w diagnostyce
   e.value = [](char* o, size_t s) { snprintf(o, s, "%s", pumpRestoreInfo); };
   diag.add(e);
 }
