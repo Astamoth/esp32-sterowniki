@@ -7,6 +7,7 @@
 #include "esp_timer.h"
 
 uint32_t g_millis = 0;
+uint32_t g_millisTick = 0;
 int g_pinMode[64], g_pinLevel[64];
 SerialClass Serial;
 EspClass ESP;
@@ -14,6 +15,8 @@ uint32_t g_freeHeap = 200000, g_minHeap = 190000, g_maxAlloc = 110000;
 uint32_t EspClass::getFreeHeap() { return g_freeHeap; }
 uint32_t EspClass::getMinFreeHeap() { return g_minHeap; }
 uint32_t EspClass::getMaxAllocHeap() { return g_maxAlloc; }
+int g_restarts = 0;
+void EspClass::restart() { g_restarts++; }
 
 WiFiClass WiFi;
 wl_status_t g_wifiStatus = WL_DISCONNECTED;
@@ -29,10 +32,12 @@ void WiFiClass::onEvent(void (*cb)(arduino_event_id_t, arduino_event_info_t), ar
 
 ArduinoOTAClass ArduinoOTA;
 std::map<std::string, int64_t> Preferences::db;
+std::map<std::string, std::vector<uint8_t>> Preferences::bytes;
 bool Preferences::failBegin = false, Preferences::failWrite = false;
 int Preferences::writes = 0;
 int g_wdtInitialized = 1, g_wdtSubscribed = 0, g_wdtResets = 0;
 uint32_t g_wdtTimeout = 5000;
+int g_wdtFail = 0;
 esp_reset_reason_t g_resetReason = ESP_RST_POWERON;
 int64_t g_timerUs = 0;
 

@@ -1,5 +1,54 @@
 # Zmiany
 
+## 1.7.0
+
+Zgodna wstecz z 1.6.0 (API tylko rozszerzone). Szkice na `CcApp` (basen 5.6R, CO 1.4R, nawadnianie 3.6R) nie wymagają zmian:
+wystarczy przebudowa z nową biblioteką.
+
+- #67: polecenie konsoli `zeruj_licznik tak` (wbudowane w `CcApp`, Serial i MQTT): zeruje licznik startów w NVS (przestrzeń i klucz z
+  `CcAppConfig::bootNamespace/bootKey`), od razu publikuje encję „Licznik startów” (0), następny start = 1. Samo `zeruj_licznik`
+  tylko podpowiada składnię. Encja ma `total_increasing`, więc HA traktuje spadek do 0 jak nowy cykl licznika.
+- `CcReset::resetBootCount(przestrzeń, klucz)`.
+- `CcConsole::setSystemCommands(fn, pomoc)`: polecenia systemowe po hooku szkicu, przed wbudowanymi (hook szkicu ma pierwszeństwo).
+- #71: `CcSettings::loop()` i `CcCounter::loop()` liczą upływ czasu ze znakiem. Gdy szkic podaje `now` z początku obiegu, a `set()` dostał
+  późniejszy `millis()` (polecenie MQTT wykonane w `loopBegin()`), zapis do NVS czeka teraz pełne opóźnienie (wcześniej szedł od razu,
+  bo różnica bez znaku się przekręcała). API bez zmian.
+- #82 (B-1, z przeglądu wydania): poprawka do #71. Różnica ze znakiem jest jednoznaczna tylko do ok. 24,8 dnia, więc licznik bez zmian
+  dłużej (np. postój pompy CO przy stałej wartości) odsuwał zapis po zmianie o kolejne ~24,8 dnia zamiast `commitIntervalMs`; to samo
+  `CcSettings` po nieudanym zapisie. `loop()` dociąga teraz znaczniki starsze niż ok. 12,4 dnia (2^30 ms), więc po długim postoju zapis
+  idzie jak przed 1.7.0 (od razu po zmianie, najpóźniej po okresie). Wymaganie: `loop()` co najmniej raz na ok. 12 dni, opóźnienia krótsze
+  niż 12 dni. API bez zmian.
+- #74: `CcSelfDiag::setHeldFlag(flaga, on)` i flaga `NoWdt` („NO_WDT”): trzymana poza `update()`, wchodzi do `active()`, `mask()`
+  i `reasonText()`. `CcApp::begin()` ustawia ją, gdy watchdog nie wystartował, więc encja „Problem” w HA pokazuje brak watchdoga
+  (np. po OTA z błędną konfiguracją). `CcWatchdog::begin()` zeruje `enabled()` przed próbą.
+- #77: log „Discovery publish failed” (`CcHaDiscovery`, `CcDiagnostics`) podaje rozmiar wiadomości (temat + JSON + 7 B nagłówka),
+  do porównania z `CcMqttConfig::bufferSize`. Atrapa `PubSubClient` odrzuca publikację większą niż bufor z `setBufferSize()`
+  (domyślnie 256 B, jak w bibliotece), a `tests/sketch_host/check.py` sprawdza rozmiar każdego discovery (błąd ponad bufor,
+  ostrzeżenie ponad 90 %). Sterowanie bez zmian.
+- #75 (W-9): domyślny `CcOtaConfig::placeholderPassword` = `"ZMIEN_HASLO_OTA"` (jak w `templates/CcSecrets`; wcześniej `"CHANGE_ME_OTA"`).
+  Szkice nie muszą go już ustawiać. Zmiana zachowania: hasło `ZMIEN_HASLO_OTA` bez nadpisania wzorca wyłącza OTA.
+- #75 (A-1): `CcSecretsConfig.h` z `ccConfigFromSecrets(cfg)`: Wi-Fi, MQTT (serwer, port, użytkownik, hasło) i hasło OTA z biblioteki
+  CcSecrets. Dołączany przez szkic po `<CcSecrets.h>` (nie przez `ControllerCore.h`). Domyślne `CcSelfDiagConfig::weakRssiDbm` = -80
+  (wcześniej 0 = wyłączone): WEAK_WIFI działa bez ustawiania w szkicu; 0 nadal wyłącza.
+- #75 (A-2): `CcApp::logDiagnostics()`: wspólna część logu Serial co `diagnosticsIntervalMs` (wersja, uptime, powód resetu, licznik
+  startów, heap, Wi-Fi z RSSI i ostatnim rozłączeniem, MQTT z kolejką, self-diag z najdłuższą pętlą). Hook `onDiagnosticsLog` dopisuje
+  tylko linie szkicu. Zmiana formatu logu Serial (tematy MQTT bez zmian).
+- #71 (log, test na sprzęcie): `CcSettings::commit()` loguje każdy zapis do NVS: `[SETTINGS] Saved <klucz>=<wartość> (writes: N)`, a
+  przy błędzie `[SETTINGS] NVS open failed; save postponed.` albo `[SETTINGS] NVS write failed: <klucz>` (raz na serię błędów, bez
+  powtarzania przy każdym ponowieniu). Moment zapisu (po upływie opóźnienia od ostatniej zmiany, w CO 10 s) widać w logu Serial.
+  Dotyczy CO (`on_temp`) i szamba (konfiguracja zbiornika). Tylko log: API, moment zapisu i sterowanie bez zmian.
+- #82 (R-2, z przeglądu wydania): `CcDs18b20::stale(i)`: ostatni odczyt błędny, ale wartość jeszcze ważna (przed `failLimit`). Jedno
+  źródło reguły #78 (N-9) „przy błędzie odczytu nie publikujemy”, wcześniej kopia w szkicach basenu i CO. API rozszerzone.
+- #82 (R-1, z przeglądu wydania): `CcTime.h` (dołączany przez `ControllerCore.h`): `ccAgeMs`, `ccElapsed`, `ccHoldAge` i
+  `CC_TIME_HOLD_MS` z jedną regułą upływu czasu (bez znaku w szkicach, ze znakiem tylko dla znaczników „z przyszłości” w tym samym
+  obiegu, dociąganie znaczników mogących stać dłużej niż 24,8 dnia). Używają go `CcSettings`, `CcCounter` i `CcRemoteValue`
+  (wcześniej dwie osobne kopie). Refaktor bez zmiany zachowania.
+- #82 (znalezione przy R-1, ta sama pułapka co B-1): `CcRemoteValue` po ok. 24,8 dnia bez nowej danej (źródło nie zgłosiło `offline`)
+  liczyło wiek od nowa i stara wartość znów była „ważna” (w CO: odczyty basenu na ekranie). Znacznik jest teraz dociągany: `ageMs()`
+  rośnie najwyżej do `CC_TIME_HOLD_MS` (ok. 12,4 dnia), `staleMs` musi być krótsze. Bez wpływu na sterowanie.
+- Testy: `test_v17` (w tym regresja #71, #74, #77 i #82 B-1: 30 dni bez zmian, także przez przepełnienie `millis()`). Atrapa `millis()` z opcjonalnym przyrostem na wywołanie (`g_millisTick`, #72);
+  `EXTRA_FLAGS` w `extras/host_test/run.sh` (np. sanitizery w CI).
+
 ## 1.6.0
 
 Zgodna wstecz z 1.5.0 (API tylko rozszerzone): szkice 1.5 kompilują się i zachowują tak samo, `golden_trace.txt` bez zmian.

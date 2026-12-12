@@ -6,7 +6,7 @@ struct CcOtaConfig {
   const char* hostname = "esp32-controller";
   const char* password = "";
   uint8_t minPasswordLength = 8;
-  const char* placeholderPassword = "CHANGE_ME_OTA"; // haslo-wzorzec: traktowane jako brak hasla
+  const char* placeholderPassword = "ZMIEN_HASLO_OTA"; // haslo-wzorzec z templates/CcSecrets: traktowane jako brak hasla (1.7.0, #75)
 };
 
 // OTA z haslem. Bez poprawnego hasla OTA pozostaje WYLACZONE (nigdy nie startuje bez hasla).

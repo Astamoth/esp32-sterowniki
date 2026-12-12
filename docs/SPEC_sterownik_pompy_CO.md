@@ -44,7 +44,7 @@ Kolejność reguł (pierwsza spełniona wygrywa), z podanym powodem pracy:
 | Sterowanie | Manualne włączenie pompy (manual override) | `switch` (ON = pompa wymuszona, OFF = Auto) |
 | Konfiguracja | Temperatura załączania pompy | `number` (zakres 20–40 °C, **krok 0,1 °C zatwierdzony**; wartość przechowywana jako liczba całkowita w dziesiątych częściach stopnia; zapis do NVS z opóźnieniem po ostatniej zmianie) |
 | Diagnostyka | 14 encji standardowych | jak w nawadnianiu (uptime, heap, Wi-Fi, powód resetu, licznik startów, najdłuższa pętla, problem i opis, reconnect MQTT, odrzucone polecenia, ...) |
-| Diagnostyka | Stan i powód pracy pompy | czujnik tekstowy: `OFF`, `SENSOR_FAIL`, `MANUAL`, `ANTI_SEIZE`, `TEMPERATURE`, `MIN_RUN` |
+| Stan | Stan i powód pracy pompy | `sensor` tekstowy (od #85 zwykły sensor, nie diagnostyka): `OFF`, `SENSOR_FAIL`, `MANUAL`, `ANTI_SEIZE`, `TEMPERATURE`, `MIN_RUN` |
 | Pomiary | Temperatura zasilania | `sensor`, °C (potwierdzone) |
 | Pomiary | Temperatura powrotu | `sensor`, °C (potwierdzone, tylko odczyt) |
 | Pomiary | Różnica temperatur ΔT (zasilanie − powrót) | `sensor`, K (potwierdzone) |
@@ -73,7 +73,7 @@ Piny: przekaźnik GPIO0, DS18B20 GPIO2 (według zdjęcia nadruku płytki). Brak 
 - **Biblioteka: LovyanGFX** (wybór użytkownika). Przed wdrożeniem trzeba sprawdzić próbną kompilacją, że działa z ESP32-C6 i Arduino-ESP32 3.x (TFT_eSPI nie kompiluje się na C6).
 - **Zakres tej iteracji (zatwierdzony):** uruchomienie wyświetlacza i pokazanie **temperatury z czujnika (zasilanie) oraz aktualnej nastawy** (statyczne odczyty, odświeżane tylko po zmianie). Stanu pompy na ekranie nie pokazujemy. **Bez dotyku** (okablowanie gotowe, oprogramowanie nie korzysta).
 - **Kolejna iteracja (plan):** dodatkowo odczyty ze sterownika basenowego (temperatura, wilgotność, ciśnienie) przez subskrypcję jego tematów MQTT. Wymaga w bibliotece subskrypcji tematów zewnętrznych i obsługi „brak danych” (zob. B-32).
-- **Podświetlenie:** na stałe włączone. W przyszłości sterowanie czujnikiem obecności (pomysł użytkownika, poza zakresem).
+- **Podświetlenie:** sterowane czujnikiem obecności LD2410B (#54) od samego startu (#89): po restarcie bez ruchu gaśnie po 5 s, przy obecności świeci i gaśnie 5 s po zgaśnięciu wyjścia czujnika (LD2410B sam trzyma je ok. 5 s po ruchu, więc razem ok. 10 s). Przełącznik HA „Podświetlenie ekranu CO” (`co/podswietlenie`): ON = świeci zawsze, OFF = według czujnika; po restarcie zawsze OFF. Awarii czujnika nie da się wykryć (#78): obejście to przełącznik ON.
 - Wyświetlacz nie może wpływać na sterowanie pompą: rysowanie nieblokujące dłużej niż próg pętli, błąd wyświetlacza nie zatrzymuje logiki.
 - Okablowanie **kompletne, razem z dotykiem** (decyzja użytkownika), aby później nie przerabiać:
 

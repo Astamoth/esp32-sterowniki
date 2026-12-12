@@ -112,10 +112,13 @@ static void testDs18b20() {
   // -127 C, CRC, cisza na linii
   uint32_t cyc;
   auto cycle = [&]() { t += 5000; ds.loop(t); t += 800; ds.loop(t); };
+  CHECK(!ds.stale(1) && !ds.stale(7));
   bus.devs[1].raw = (int16_t)(-127 * 16); cycle(); CHECK(ds.failStreak(1) == 1 && ds.valid(1));   // jeden blad: wartosc trzymana
-  bus.devs[1].raw = (int16_t)(20 * 16); bus.devs[1].crcBad = true; cycle(); CHECK(ds.failStreak(1) == 2);
+  CHECK(ds.stale(1));                                                                               // 1.7.0 (#82, R-2)
+  bus.devs[1].raw = (int16_t)(20 * 16); bus.devs[1].crcBad = true; cycle(); CHECK(ds.failStreak(1) == 2 && ds.stale(1));
   bus.devs[1].crcBad = false; bus.devs[1].silent = true; cycle(); CHECK(ds.failStreak(1) == 3 && ds.failed(1) && !ds.valid(1));
-  bus.devs[1].silent = false; cycle(); CHECK(ds.valid(1) && ds.value(1) == 20.0f);
+  CHECK(!ds.stale(1));                                                                              // awaria: None, nie "stale"
+  bus.devs[1].silent = false; cycle(); CHECK(ds.valid(1) && ds.value(1) == 20.0f && !ds.stale(1));
   // brak impulsu obecnosci (przerwany przewod) liczy sie jako blad wszystkich
   bus.present = false; cyc = ds.readCount();
   for (int i = 0; i < 3; i++) { t += 5000; ds.loop(t); }
@@ -329,7 +332,7 @@ static void testMisc() {
   CHECK(strcmp(CcReset::reasonText(ESP_RST_BROWNOUT), "BROWNOUT") == 0);
   CHECK(CcReset::isUnexpected(ESP_RST_PWR_GLITCH) && CcReset::isUnexpected(ESP_RST_CPU_LOCKUP));
   CHECK(!CcReset::isUnexpected(ESP_RST_USB) && !CcReset::isRestorable(ESP_RST_USB) && !CcReset::isUnexpected(ESP_RST_POWERON));
-  CHECK(strcmp(CC_VERSION, "1.6.0") == 0);
+  CHECK(strcmp(CC_VERSION, "1.7.0") == 0);
   ccSerialBegin(115200);
   CHECK(Serial.g_txTimeout == 0);
 }

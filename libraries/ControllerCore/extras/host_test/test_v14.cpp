@@ -66,7 +66,7 @@ static void testDefaults() {
   CcSelfDiagConfig d;
   CHECK(d.heapLowBytes == 100000 && d.maxBlockLowBytes == 70000 && d.loopMaxMs == 4000);
   CHECK(d.leakStreakHours == 6 && d.leakMinDropBytes == 2000);
-  CHECK(d.weakRssiDbm == 0);   // WEAK_WIFI domyslnie wylaczone
+  CHECK(d.weakRssiDbm == -80);   // 1.7.0: WEAK_WIFI domyslnie ponizej -80 dBm (#75)
   CcMqttConfig m; CHECK(m.reconnectIntervalMs == 5000 && m.reconnectMaxMs == 30000);
 }
 

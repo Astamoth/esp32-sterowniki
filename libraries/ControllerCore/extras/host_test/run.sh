@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 SRC="../../src/*.cpp"
-FLAGS="-std=c++17 -Wall -Wextra -DCC_HOST_TEST -Istubs -I../../src -include vector -include string"
+FLAGS="-std=c++17 -Wall -Wextra -DCC_HOST_TEST -Istubs -I../../src -include vector -include string ${EXTRA_FLAGS:-}"
 echo "== test_core (watchdog, RTC, self-diag, Wi-Fi, OTA, diagnostyka) =="
 g++ $FLAGS test_core.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_core
 /tmp/cc_test_core
@@ -25,6 +25,9 @@ g++ $FLAGS test_v15.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_v15
 echo "== test_v16 (nowosci 1.6.0: wspolny schemat, helpery publikacji, konsola, CcApp) =="
 g++ $FLAGS test_v16.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_v16
 /tmp/cc_test_v16
+echo "== test_v17 (nowosci 1.7.0: zerowanie licznika startow z konsoli) =="
+g++ $FLAGS test_v17.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_v17
+/tmp/cc_test_v17
 echo "== test_golden (regresja: slad sesji i self-diag kontra golden_trace.txt) =="
 g++ $FLAGS test_golden.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_golden
 /tmp/cc_test_golden > /tmp/cc_golden_now.txt

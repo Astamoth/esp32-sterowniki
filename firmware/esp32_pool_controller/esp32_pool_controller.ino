@@ -1,17 +1,16 @@
-#include <ControllerCore.h>   // biblioteka ControllerCore >= 1.6.0 (5.6R: CcApp, wspolny schemat tematow)
+#include <ControllerCore.h>   // biblioteka ControllerCore >= 1.7.0 (5.7R)
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <Adafruit_AHTX0.h>
 #include <Adafruit_BMP280.h>
-#include <esp_timer.h>
 #include <Wire.h>
 #include <math.h>
 #include <ctype.h>
 #include "PoolSolarLogic.h"   // automatyka pompy obiegowej (ticket #57), testy: tests/pool_solar_logic
 
 // =====================================================
-// ESP32 POOL CONTROLLER 5.6R
-// Wymaga ControllerCore 1.6.0: fasada CcApp (licznik startow, watchdog, Wi-Fi, OTA, self-diagnostyka, diagnostyka HA,
+// ESP32 POOL CONTROLLER 5.7R
+// Wymaga ControllerCore 1.7.0: fasada CcApp (licznik startow, watchdog, Wi-Fi, OTA, self-diagnostyka, diagnostyka HA,
 // discovery, sesja MQTT, konsola) i wspolny schemat tematow (#27, #63).
 // Platforma docelowa: ESP32-WROOM-32U, Arduino-ESP32 3.x
 // Przekazniki pomp: aktywne HIGH (HIGH=ON, LOW=OFF).
@@ -20,6 +19,14 @@
 //  - POWERON / reset przyciskiem EN: pompy OFF.
 //  - WDT / PANIC / BROWNOUT / SOFTWARE (np. OTA): powrot do ostatniego stanu (pamiec RTC).
 //  - 3 awaryjne restarty bez 10 min stabilnej pracy: pompy OFF.
+// 5.7R (#75): czasy w uint32_t (bez zmiany dzialania na ESP32), logi przez CC_LOG, bez nadmiarowych sprawdzen MQTT.
+// 5.7R (#78): awaria DS18B20, AHT20, BMP280 lub INA219 = SENSOR_FAIL ("Problem sterownika"); przy bledzie odczytu DS18B20
+//   temperatura nie jest publikowana (HA zostaje z ostatnim dobrym odczytem), od 3. bledu None.
+// 5.7R (#82): poprawki z przegladu wydania: komentarz WEAK_WIFI (D-2); wspolna obsluga bledu odczytu I2C (R-3);
+//   przy bledzie odczytu AHT20, BMP280 i INA219 brak publikacji jak dla DS18B20, od 3. bledu None (D-1);
+//   regula "blad odczytu DS18B20 = bez publikacji" z CcDs18b20::stale() (R-2).
+// 5.7R (#85): "Pompy po ostatnim resecie" jako encja diagnostyczna (mowi o resecie sterownika, nie o swiecie);
+//   temat i unique_id bez zmian.
 // 5.6R (#63): NOWY SCHEMAT tematow i encji (prefiks "basen" zamiast "kolektor"): stan basen/<klucz>, polecenie
 // basen/<klucz>/set, diagnostyka basen/diagnostics/<klucz>, dostepnosc basen/status, unique_id esp32_basen_<klucz>.
 // Nowe urzadzenie w HA ("Sterownik basenu"); stare encje i urzadzenie usun recznie (MQTT Explorer / HA).
@@ -33,10 +40,9 @@
 // i temat kolektor/cmd/obiegowa usuniete; czy pompa pracuje, widac w stanie automatyki. Automatyka dziala bez Wi-Fi i MQTT.
 // =====================================================
 
-constexpr const char* FW_VERSION = "5.6R";
+constexpr const char* FW_VERSION = "5.7R";
 
-// WEAK_WIFI (ControllerCore 1.4): RSSI ponizej tej wartosci przez 5 min = "Problem sterownika" (0 = wylaczone).
-constexpr int16_t SELFDIAG_WEAK_RSSI_DBM = -80;
+// WEAK_WIFI: prog RSSI z ControllerCore (domyslnie -80 dBm od 1.7.0, CcSelfDiagConfig::weakRssiDbm); szkic go nie ustawia.
 
 // ===================================================================
 // WIFI / MQTT / OTA - dane z biblioteki CcSecrets (wspolne dla wszystkich kontrolerow)
@@ -44,13 +50,7 @@ constexpr int16_t SELFDIAG_WEAK_RSSI_DBM = -80;
 // Plik z haslami jest TYLKO na komputerze: Dokumenty/Arduino/libraries/CcSecrets/ (szablon: templates/CcSecrets w repozytorium).
 // Include jest bezwarunkowy: gdy biblioteki brakuje, kompilacja konczy sie bledem zamiast po cichu uzyc pustych danych.
 #include <CcSecrets.h>
-const char* WIFI_SSID     = CC_WIFI_SSID;
-const char* WIFI_PASSWORD = CC_WIFI_PASSWORD;
-const char* MQTT_SERVER   = CC_MQTT_SERVER;
-constexpr uint16_t MQTT_PORT = CC_MQTT_PORT;
-const char* MQTT_USER     = CC_MQTT_USER;
-const char* MQTT_PASSWORD = CC_MQTT_PASSWORD;
-const char* OTA_PASSWORD  = CC_OTA_PASSWORD;
+#include <CcSecretsConfig.h>   // ccConfigFromSecrets(cfg): Wi-Fi, MQTT, haslo OTA (ControllerCore 1.7.0)
 
 // ===================================================================
 // IDENTYFIKATORY URZADZENIA (inne w kazdym kontrolerze)
@@ -91,7 +91,7 @@ constexpr uint32_t LOCKOUT3_MS = 40UL * 60UL * 1000UL;
 bool pumpSandState = false;
 bool pumpCirculationState = false;
 const char* pumpRestoreInfo = "POWER_OFF"; // co zrobiono z pompami po starcie (encja pump_restore)
-constexpr unsigned long PUMP_RESTORE_STAGGER_MS = 2500UL; // odstep miedzy rozruchem pomp
+constexpr uint32_t PUMP_RESTORE_STAGGER_MS = 2500UL; // odstep miedzy rozruchem pomp
 constexpr uint8_t MAX_UNEXPECTED_RESETS = 3;              // 3. awaryjny restart -> pompy OFF
 constexpr uint32_t STABLE_RUN_MS = 10UL * 60UL * 1000UL;  // 10 min stabilnej pracy zeruje licznik awarii
 
@@ -110,6 +110,8 @@ const uint8_t czujnikZaKolektorem[8]   = { 0x28, 0xC8, 0x44, 0x77, 0xB0, 0x24, 0
 bool ahtAvailable = false;
 bool bmpAvailable = false;
 bool dsBeforeAvailable = false;
+int flagSensorFail = -1;          // #78: awaria ktoregokolwiek czujnika -> SENSOR_FAIL ("Problem sterownika"), bez wplywu na sterowanie
+char sensorFailText[48] = "";    // #78: ostatnio zgloszona lista (log tylko przy zmianie)
 bool dsAfterAvailable = false;
 
 float tempBefore = NAN;
@@ -150,14 +152,14 @@ CcRtcState rtc;           // w polu value() przechowujemy maske pomp (bit0 = pia
 
 // ---------------- INTERWALY ----------------
 constexpr uint32_t WDT_TIMEOUT_MS = 15000UL;
-constexpr unsigned long SENSOR_INTERVAL_MS = 15000UL;
+constexpr uint32_t SENSOR_INTERVAL_MS = 15000UL;
 constexpr uint32_t DS_CONVERSION_WAIT_MS = 800UL;     // konwersja 12-bit: maks. 750 ms
 constexpr uint8_t DS_FAIL_LIMIT = 3;                  // tyle kolejnych bledow = czujnik niedostepny (wczesniej trzymana ostatnia wartosc)
-constexpr unsigned long SENSOR_INIT_RETRY_INTERVAL_MS = 60000UL;
+constexpr uint32_t SENSOR_INIT_RETRY_INTERVAL_MS = 60000UL;
 // Diagnostyka do HA i log co 5 min: CcApp (CcAppConfig::diagnosticsIntervalMs).
 
-unsigned long lastSensorCycle = 0;
-unsigned long lastSensorInitRetry = 0;
+uint32_t lastSensorCycle = 0;
+uint32_t lastSensorInitRetry = 0;
 
 // ---------------- SELF-DIAGNOSTYKA: PROGI (dobrane z wykresow HA, 22-26.11.2026) ----------------
 // Dane z pracy 5.1R: wolny heap ok. 204 kB, minimum od startu 158 kB (kroki w dol tylko w pierwszych ok. 1,5 doby, potem
@@ -187,7 +189,6 @@ int cmdSand = -1, cmdMode = -1;                // indeksy tematow polecen (z app
 // PUBLIKACJA MQTT – retained state (CcApp: basen/<klucz>, brak wartosci = None)
 // =====================================================
 bool publishPumpStates() {
-  if (!mqtt.connected()) return false;
   bool a = app.publishOnOff(K_SAND, pumpSandState);
   bool b = app.publishOnOff(K_CIRC, pumpCirculationState);
   return a && b;
@@ -205,14 +206,14 @@ void setPump(uint8_t pump, bool turnOn, bool publishState = true) {
     digitalWrite(RELAY_PIASKOWA, turnOn ? HIGH : LOW);
     pumpSandState = turnOn;
     savePumpsToRtc();
-    Serial.printf("[POMPA] Piaskowa: %s\n", turnOn ? "ON" : "OFF");
-    if (publishState && mqtt.connected()) app.publishOnOff(K_SAND, turnOn);
+    CC_LOG("[POMPA] Piaskowa: %s\n", turnOn ? "ON" : "OFF");
+    if (publishState) app.publishOnOff(K_SAND, turnOn);
   } else if (pump == 1) {
     digitalWrite(RELAY_OBIEGOWA, turnOn ? HIGH : LOW);
     pumpCirculationState = turnOn;
     savePumpsToRtc();
-    Serial.printf("[POMPA] Obiegowa: %s\n", turnOn ? "ON" : "OFF");
-    if (publishState && mqtt.connected()) app.publishOnOff(K_CIRC, turnOn);
+    CC_LOG("[POMPA] Obiegowa: %s\n", turnOn ? "ON" : "OFF");
+    if (publishState) app.publishOnOff(K_CIRC, turnOn);
   }
 }
 
@@ -221,15 +222,15 @@ void restorePumpsAfterReset() {
   switch (rtc.decision()) {
     case CcRestoreDecision::ColdStart:
       pumpRestoreInfo = "POWER_OFF";
-      Serial.println("[START] Zasilanie/reset reczny: pompy zostaja OFF.");
+      CC_LOG("[START] Zasilanie/reset reczny: pompy zostaja OFF.\n");
       return;
     case CcRestoreDecision::InvalidRtc:
       pumpRestoreInfo = "RTC_INVALID_OFF";
-      Serial.println("[START] Brak poprawnych danych RTC: pompy zostaja OFF.");
+      CC_LOG("[START] Brak poprawnych danych RTC: pompy zostaja OFF.\n");
       return;
     case CcRestoreDecision::CrashLoop:
       pumpRestoreInfo = "CRASH_LOOP_OFF";
-      Serial.printf("[START] %u awaryjne restarty z rzedu: pompy zostaja OFF.\n", (unsigned)rtc.unexpectedResets());
+      CC_LOG("[START] %u awaryjne restarty z rzedu: pompy zostaja OFF.\n", (unsigned)rtc.unexpectedResets());
       return;
     case CcRestoreDecision::Restore:
       break;
@@ -241,7 +242,7 @@ void restorePumpsAfterReset() {
     return;
   }
   pumpRestoreInfo = "RESTORED";
-  Serial.printf("[START] Przywracanie pomp po resecie (%s), maska=%u.\n", CcReset::reasonText(), (unsigned)mask);
+  CC_LOG("[START] Przywracanie pomp po resecie (%s), maska=%u.\n", CcReset::reasonText(), (unsigned)mask);
   if (mask & 1) setPump(0, true, false);
   if ((mask & 1) && (mask & 2)) delay(PUMP_RESTORE_STAGGER_MS); // ogranicz prad rozruchowy
   if (mask & 2) setPump(1, true, false);
@@ -272,7 +273,6 @@ uint32_t lockoutMinutes() {
 
 // Stan automatyki do HA (tryb, stan, pozostala blokada). Tylko przez CcMqttSession.
 bool publishSolarStates() {
-  if (!mqtt.connected()) return false;
   uint32_t lockMin = lockoutMinutes();
   bool ok = app.publishText(K_MODE, solarModeText(solar.mode()));
   ok &= app.publishText(K_SOLAR, solarStateText(solar.state()));
@@ -289,7 +289,7 @@ bool publishSolarStates() {
 // Przekaznik idzie za decyzja automatyki (takze w trybach recznych).
 void applySolarDecision() {
   if (solar.pumpOn() != pumpCirculationState) {
-    Serial.printf("[AUTO] Pompa obiegowa -> %s (%s)\n", solar.pumpOn() ? "ON" : "OFF", solarStateText(solar.state()));
+    CC_LOG("[AUTO] Pompa obiegowa -> %s (%s)\n", solar.pumpOn() ? "ON" : "OFF", solarStateText(solar.state()));
     setPump(1, solar.pumpOn(), true);
   }
   if (solar.state() != lastPublishedSolarState || solar.mode() != lastPublishedMode ||
@@ -299,13 +299,13 @@ void applySolarDecision() {
 }
 
 // Wywolywane w kazdym obiegu loop(), rowniez bez Wi-Fi/MQTT.
-void updateSolar(unsigned long now) {
+void updateSolar(uint32_t now) {
   SolarInput in;
   in.havePv = pvAvailable && pvValid;
   in.wm2 = irradianceWm2;
   in.haveDt = dsBeforeAvailable && dsAfterAvailable && isfinite(tempBefore) && isfinite(tempAfter);
   in.dtTenths = in.haveDt ? (int32_t)lroundf((tempAfter - tempBefore) * 10.0f) : 0;
-  solar.update((uint32_t)now, in);
+  solar.update(now, in);
   applySolarDecision();
   if (solarPublishPending && mqtt.ready()) publishSolarStates();
 }
@@ -333,12 +333,12 @@ void executeModeCommand(uint8_t index, const char* text) {
   else if (strcmp(text, solarModeText(SolarMode::ManualOn)) == 0) m = SolarMode::ManualOn;
   else if (strcmp(text, solarModeText(SolarMode::ManualOff)) == 0) m = SolarMode::ManualOff;
   else {
-    Serial.printf("[AUTO] Nieznany tryb: %s\n", text);
+    CC_LOG("[AUTO] Nieznany tryb: %s\n", text);
     solarPublishPending = true;   // HA dostanie z powrotem obecny tryb
     return;
   }
   solar.setMode(m, pumpCirculationState, millis());
-  Serial.printf("[AUTO] Tryb: %s\n", solarModeText(m));
+  CC_LOG("[AUTO] Tryb: %s\n", solarModeText(m));
   applySolarDecision();
 }
 
@@ -350,7 +350,6 @@ void executeModeCommand(uint8_t index, const char* text) {
 void setupDiagnostics() {
   CcEntry e;
   e = CcEntry(); e.key = "pompy_po_resecie"; e.name = "Pompy po ostatnim resecie"; e.icon = "mdi:pump";
-  e.diagnosticCategory = false;   // w sensorach, nie w diagnostyce
   e.value = [](char* o, size_t s) { snprintf(o, s, "%s", pumpRestoreInfo); };
   diag.add(e);
 }
@@ -418,7 +417,7 @@ bool publishDiscovery() {
 // =====================================================
 // Odzyskanie magistrali I2C (np. czujnik trzyma SDA w stanie niskim)
 void recoverI2CBus() {
-  Serial.println("[I2C] Odzyskiwanie magistrali.");
+  CC_LOG("[I2C] Odzyskiwanie magistrali.\n");
   Wire.end();
   pinMode(I2C_SDA_PIN, INPUT_PULLUP);
   pinMode(I2C_SCL_PIN, OUTPUT_OPEN_DRAIN);
@@ -429,6 +428,16 @@ void recoverI2CBus() {
   }
   Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
   Wire.setTimeOut(50);
+}
+
+// #82 (R-3): wspolna obsluga blednego odczytu czujnika I2C (AHT20, BMP280, INA219). Od I2C_FAIL_LIMIT kolejnych bledow
+// czujnik jest niedostepny (ponowna inicjalizacja przez retryUnavailableI2CSensors()), a magistrala odzyskiwana.
+void noteI2CReadFail(const char* name, uint8_t& failCount, bool& available) {
+  CC_LOG("[CZUJNIK] Niepoprawny odczyt %s.\n", name);
+  if (++failCount < I2C_FAIL_LIMIT) return;
+  failCount = 0;
+  available = false;
+  recoverI2CBus();
 }
 
 // INA219: odczyt rejestrow przez Wire (bez dodatkowej biblioteki).
@@ -473,7 +482,7 @@ void readPv() {
   // kontrola rejestru konfiguracji przy kazdym odczycie i ponowny zapis, gdy sie nie zgadza.
   uint16_t config = 0;
   if (ina219Read(INA219_REG_CONFIG, config) && config != INA219_CONFIG) {
-    Serial.printf("[INA219] Konfiguracja 0x%04X zamiast 0x%04X: ponowny zapis.\n", (unsigned)config, (unsigned)INA219_CONFIG);
+    CC_LOG("[INA219] Konfiguracja 0x%04X zamiast 0x%04X: ponowny zapis.\n", (unsigned)config, (unsigned)INA219_CONFIG);
     ina219Write(INA219_REG_CONFIG, INA219_CONFIG);
     pvConfigRewrites++;
   }
@@ -487,12 +496,7 @@ void readPv() {
   } else {
     pvValid = false;
     pvCurrentMa = NAN;
-    Serial.println("[CZUJNIK] Niepoprawny odczyt INA219.");
-    if (++pvFailCount >= I2C_FAIL_LIMIT) {
-      pvFailCount = 0;
-      pvAvailable = false;   // ponowna inicjalizacja przez retryUnavailableI2CSensors()
-      recoverI2CBus();
-    }
+    noteI2CReadFail("INA219", pvFailCount, pvAvailable);
   }
 }
 
@@ -507,7 +511,7 @@ int readPercent(uint8_t pin) {
   return constrain(percent, 0, 100);
 }
 
-void startSensorCycle(unsigned long now) {
+void startSensorCycle(uint32_t now) {
   lastSensorCycle = now;
 
   rainPercent = readPercent(RAIN_ANALOG);
@@ -537,12 +541,7 @@ void startSensorCycle(unsigned long now) {
     } else {
       airTemperature = NAN;
       airHumidity = NAN;
-      Serial.println("[CZUJNIK] Niepoprawny odczyt AHT20.");
-      if (++ahtFailCount >= I2C_FAIL_LIMIT) {
-        ahtFailCount = 0;
-        ahtAvailable = false; // ponowna inicjalizacja przez retryUnavailableI2CSensors()
-        recoverI2CBus();
-      }
+      noteI2CReadFail("AHT20", ahtFailCount, ahtAvailable);
     }
   } else {
     airTemperature = NAN;
@@ -556,12 +555,7 @@ void startSensorCycle(unsigned long now) {
       bmpFailCount = 0;
     } else {
       pressureHPa = NAN;
-      Serial.println("[CZUJNIK] Niepoprawny odczyt BMP280.");
-      if (++bmpFailCount >= I2C_FAIL_LIMIT) {
-        bmpFailCount = 0;
-        bmpAvailable = false;
-        recoverI2CBus();
-      }
+      noteI2CReadFail("BMP280", bmpFailCount, bmpAvailable);
     }
   } else {
     pressureHPa = NAN;
@@ -569,25 +563,36 @@ void startSensorCycle(unsigned long now) {
 }
 
 // Precyzja liczb (5.6R): temperatury 2 miejsca (jak w 5.5R; HA wyswietla 1), wilgotnosc i cisnienie 1, PV jak w 5.5R.
+// #78 (N-9): przy bledzie odczytu DS18B20 (1-2 z rzedu, wartosc jeszcze wazna dla sterowania) nie publikujemy:
+// HA zostaje z ostatnim dobrym odczytem i jego czasem; od DS_FAIL_LIMIT bledow "None".
+bool dsStale(int8_t idx) { return idx >= 0 && waterSensors.stale(idx); }   // regula w CcDs18b20::stale() (#82, R-2)
+// #82 (D-1): ta sama zasada dla czujnikow I2C (AHT20, BMP280, INA219): przy bledzie odczytu (1-2 z rzedu) bez publikacji,
+// od I2C_FAIL_LIMIT bledow czujnik niedostepny i "None". Sterowanie bez zmian (PoolSolarLogic dostaje brak PV od razu).
+bool i2cStale(bool available, uint8_t failCount) { return available && failCount > 0; }
+
 bool publishCurrentSensorStates() {
-  if (!mqtt.connected()) return false;
   bool ok = true;
-  ok &= app.publishFloat(K_TEMP_BEFORE, tempBefore, dsBeforeAvailable, 2);
-  ok &= app.publishFloat(K_TEMP_AFTER, tempAfter, dsAfterAvailable, 2);
+  bool staleBefore = dsStale(dsBeforeIdx), staleAfter = dsStale(dsAfterIdx);
+  if (!staleBefore) ok &= app.publishFloat(K_TEMP_BEFORE, tempBefore, dsBeforeAvailable, 2);
+  if (!staleAfter) ok &= app.publishFloat(K_TEMP_AFTER, tempAfter, dsAfterAvailable, 2);
   if (rainPercent >= 0) {
     ok &= app.publishInt(K_RAIN_PCT, rainPercent);
     ok &= app.publishOnOff(K_RAIN, rainDetected);
   }
-  ok &= app.publishFloat(K_AIR_TEMP, airTemperature, ahtAvailable, 2);
-  ok &= app.publishFloat(K_AIR_HUM, airHumidity, ahtAvailable, 1);
-  ok &= app.publishFloat(K_PRESSURE, pressureHPa, bmpAvailable, 1);
+  if (!i2cStale(ahtAvailable, ahtFailCount)) {
+    ok &= app.publishFloat(K_AIR_TEMP, airTemperature, ahtAvailable, 2);
+    ok &= app.publishFloat(K_AIR_HUM, airHumidity, ahtAvailable, 1);
+  }
+  if (!i2cStale(bmpAvailable, bmpFailCount)) ok &= app.publishFloat(K_PRESSURE, pressureHPa, bmpAvailable, 1);
 
   // panel PV i zysk kolektora (#57)
-  bool pvOk = pvAvailable && pvValid;
-  ok &= app.publishFloat(K_PV_CURRENT, pvCurrentMa, pvOk, 1);
-  ok &= app.publishInt(K_IRRADIANCE, (long)irradianceWm2, pvOk);
+  if (!i2cStale(pvAvailable, pvFailCount)) {
+    bool pvOk = pvAvailable && pvValid;
+    ok &= app.publishFloat(K_PV_CURRENT, pvCurrentMa, pvOk, 1);
+    ok &= app.publishInt(K_IRRADIANCE, (long)irradianceWm2, pvOk);
+  }
   bool dtOk = dsBeforeAvailable && dsAfterAvailable;
-  ok &= app.publishFloat(K_DT, tempAfter - tempBefore, dtOk, 2);
+  if (!staleBefore && !staleAfter) ok &= app.publishFloat(K_DT, tempAfter - tempBefore, dtOk, 2);
   return ok;
 }
 
@@ -597,8 +602,8 @@ void updateWaterSensor(int8_t idx, const char* label, float& temp, bool& availab
   available = idx >= 0 && waterSensors.valid(idx);
   temp = available ? waterSensors.value(idx) : NAN;
   if (idx >= 0 && waterSensors.failStreak(idx) > 0) {
-    Serial.printf("[CZUJNIK] DS18B20 %s: blad odczytu (%u z rzedu)%s.\n", label, (unsigned)waterSensors.failStreak(idx),
-                  available ? ", zostaje ostatnia wartosc" : "");
+    CC_LOG("[CZUJNIK] DS18B20 %s: blad odczytu (%u z rzedu)%s.\n", label, (unsigned)waterSensors.failStreak(idx),
+                  available ? ", zostaje ostatnia wartosc (bez publikacji)" : "");
   }
 }
 
@@ -611,27 +616,47 @@ void finishWaterTemperatureConversion() {
   if (mqtt.ready()) publishCurrentSensorStates();
 }
 
-void retryUnavailableI2CSensors(unsigned long now) {
+void retryUnavailableI2CSensors(uint32_t now) {
   if (now - lastSensorInitRetry < SENSOR_INIT_RETRY_INTERVAL_MS) return;
   lastSensorInitRetry = now;
   if (!ahtAvailable) {
     ahtAvailable = aht.begin();
-    if (ahtAvailable) Serial.println("[AHT20] Czujnik ponownie wykryty.");
+    if (ahtAvailable) CC_LOG("[AHT20] Czujnik ponownie wykryty.\n");
   }
   if (!bmpAvailable) {
     bmpAvailable = bmp.begin(0x77);
-    if (bmpAvailable) Serial.println("[BMP280] Czujnik ponownie wykryty.");
+    if (bmpAvailable) CC_LOG("[BMP280] Czujnik ponownie wykryty.\n");
   }
   if (!pvAvailable) {
     pvAvailable = ina219Begin();
-    if (pvAvailable) Serial.println("[INA219] Modul ponownie wykryty.");
+    if (pvAvailable) CC_LOG("[INA219] Modul ponownie wykryty.\n");
   }
 }
 
-void processSensorMeasurements(unsigned long now) {
+// #78: SENSOR_FAIL, gdy niedostepny ktorykolwiek czujnik (DS18B20 po DS_FAIL_LIMIT bledach, I2C po I2C_FAIL_LIMIT albo brak
+// przy starcie). Tylko informacja: sterowanie reaguje na brak danych samo (PoolSolarLogic: brak PV / brak dT).
+void updateSensorFlag() {
+  char t[sizeof(sensorFailText)] = "";
+  auto add = [&](bool fail, const char* name) {
+    if (fail) snprintf(t + strlen(t), sizeof(t) - strlen(t), "%s%s", t[0] ? ", " : "", name);
+  };
+  add(dsBeforeIdx < 0 || waterSensors.failed(dsBeforeIdx), "DS przed");
+  add(dsAfterIdx < 0 || waterSensors.failed(dsAfterIdx), "DS za");
+  add(!ahtAvailable, "AHT20");
+  add(!bmpAvailable, "BMP280");
+  add(!pvAvailable, "INA219");
+  if (strcmp(t, sensorFailText) != 0) {
+    CC_LOG("[CZUJNIK] Awaria czujnikow: %s\n", t[0] ? t : "brak");
+    snprintf(sensorFailText, sizeof(sensorFailText), "%s", t);
+  }
+  if (flagSensorFail >= 0) selfDiag.setAppFlag((uint8_t)flagSensorFail, t[0] != '\0');
+}
+
+void processSensorMeasurements(uint32_t now) {
   retryUnavailableI2CSensors(now);
   if (now - lastSensorCycle >= SENSOR_INTERVAL_MS) startSensorCycle(now);
   finishWaterTemperatureConversion();
+  updateSensorFlag();
 }
 
 // =====================================================
@@ -647,36 +672,18 @@ bool syncPoolStates() {
 
 // Po udanej synchronizacji (diagnostyke HA publikuje CcApp).
 void onSessionReady() {
-  Serial.println("[MQTT] Sesja zsynchronizowana; stany pomp zachowane.");
+  CC_LOG("[MQTT] Sesja zsynchronizowana; stany pomp zachowane.\n");
 }
 
 // =====================================================
 // DIAGNOSTYKA - log szeregowy co 5 min (CcApp wywoluje przed publikacja diagnostyki do HA)
 // =====================================================
 void logDiagnostics() {
-  Serial.printf("----- DIAGNOSTYKA POOL CONTROLLER %s -----\n", FW_VERSION);
-  Serial.printf("Uptime: %llu s\n", (unsigned long long)(esp_timer_get_time() / 1000000ULL));
-  Serial.printf("Wolny heap: %u B | minimum: %u B\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap());
-  Serial.printf("Wi-Fi: %s | reconnecty: %lu\n", wifi.connected() ? "OK" : "BRAK", (unsigned long)wifi.reconnectCount());
-  Serial.printf("MQTT: %s | sesja: %s | reconnecty: %lu\n", mqtt.connected() ? "OK" : "BRAK", mqtt.ready() ? "GOTOWA" : "NIEGOTOWA", (unsigned long)mqtt.reconnectCount());
-  Serial.printf("Pompa piaskowa: %s | obiegowa: %s\n", pumpSandState ? "ON" : "OFF", pumpCirculationState ? "ON" : "OFF");
-  Serial.printf("Automatyka: tryb %s | stan %s | slonce %s | PV %s %.1f mA = %ld W/m2 | blokada %lu min (poziom %u) | INA219 konfig. przywrocona: %lu\n",
+  CC_LOG("Pompa piaskowa: %s | obiegowa: %s\n", pumpSandState ? "ON" : "OFF", pumpCirculationState ? "ON" : "OFF");
+  CC_LOG("Automatyka: tryb %s | stan %s | slonce %s | PV %s %.1f mA = %ld W/m2 | blokada %lu min (poziom %u) | INA219 konfig. przywrocona: %lu\n",
                 solarModeText(solar.mode()), solarStateText(solar.state()), solar.sun() ? "TAK" : "NIE",
                 (pvAvailable && pvValid) ? "OK" : "BRAK", pvCurrentMa, (long)irradianceWm2,
                 (unsigned long)lockoutMinutes(), (unsigned)solar.lockoutLevel(), (unsigned long)pvConfigRewrites);
-  Serial.printf("Kolejka: %u/%u | odrzucone: %lu\n", mqtt.queueCount(), CcMqttSession::queueSize(), (unsigned long)mqtt.droppedCount());
-  Serial.printf("Powod resetu: %s | licznik startow: %lu\n", CcReset::reasonText(), (unsigned long)CcReset::bootCount());
-  {
-    char discReason[40];
-    wifi.formatDisconnectReason(discReason, sizeof(discReason));
-    Serial.printf("RSSI: %d dBm | ostatnie rozlaczenie Wi-Fi: %s\n", wifi.rssi(), discReason);
-    char reason[48];
-    selfDiag.reasonText(reason, sizeof(reason));
-    Serial.printf("Self-diag: %s (%s) | najdluzsza petla: %lu ms | najwiekszy blok: %u B\n",
-                  selfDiag.active() ? "PROBLEM" : "OK", reason,
-                  (unsigned long)selfDiag.loopWindowMax(), (unsigned)ESP.getMaxAllocHeap());
-  }
-  Serial.println("--------------------------------------------");
 }
 
 // =====================================================
@@ -691,13 +698,13 @@ void setup() {
   pumpSandState = false;
   pumpCirculationState = false;
 
-  Serial.begin(115200);
+  ccSerialBegin(115200);
   delay(300);
-  Serial.println();
-  Serial.println("========================================");
-  Serial.printf(" ESP32 POOL CONTROLLER %s\n", FW_VERSION);
-  Serial.println("========================================");
-  Serial.println("[START] Stan poczatkowy: obie pompy OFF.");
+  CC_LOG("\n");
+  CC_LOG("========================================\n");
+  CC_LOG(" ESP32 POOL CONTROLLER %s\n", FW_VERSION);
+  CC_LOG("========================================\n");
+  CC_LOG("[START] Stan poczatkowy: obie pompy OFF.\n");
 
   // Konfiguracja ControllerCore (CcApp, #27). Licznik startow w tej samej przestrzeni NVS co w 4.x ("pool"/"boots").
   CcAppConfig cfg;
@@ -708,26 +715,16 @@ void setup() {
   cfg.bootNamespace = "pool";
   cfg.bootKey = "boots";
   cfg.watchdogMs = WDT_TIMEOUT_MS;
-  cfg.wifi.ssid = WIFI_SSID;
-  cfg.wifi.password = WIFI_PASSWORD;
-  cfg.wifi.reconnectIntervalMs = 30000;  // proba co 30 s
-  cfg.wifi.fullRestartEvery = 5;         // co 5. proba pelny restart radia
+  ccConfigFromSecrets(cfg);   // Wi-Fi, MQTT i haslo OTA z CcSecrets; reszta Wi-Fi i WEAK_WIFI (-80 dBm) to domyslne biblioteki
   cfg.ota.hostname = OTA_HOSTNAME;
-  cfg.ota.password = OTA_PASSWORD;
-  cfg.ota.placeholderPassword = "ZMIEN_HASLO_OTA";
-  cfg.selfDiag.weakRssiDbm = SELFDIAG_WEAK_RSSI_DBM;
-  cfg.mqtt.server = MQTT_SERVER;
-  cfg.mqtt.port = MQTT_PORT;
   cfg.mqtt.clientId = MQTT_CLIENT_ID;
-  cfg.mqtt.user = MQTT_USER;
-  cfg.mqtt.password = MQTT_PASSWORD;
 
   app.beginBoot(cfg);   // licznik startow (log z powodem resetu) i watchdog
   rtc.begin(MAX_UNEXPECTED_RESETS, STABLE_RUN_MS);  // przed pierwszym setValue()
   restorePumpsAfterReset();
   // Automatyka po resecie: tryb auto; pompa przywrocona ON = przeplukanie i dT, OFF = czekanie na slonce.
   solar.begin(solarParams(), pumpCirculationState, millis());
-  Serial.printf("[AUTO] Start automatyki: %s\n", solarStateText(solar.state()));
+  CC_LOG("[AUTO] Start automatyki: %s\n", solarStateText(solar.state()));
 
   analogReadResolution(12);
   pinMode(RAIN_DIGITAL, INPUT);
@@ -753,20 +750,21 @@ void setup() {
       bool isBefore = memcmp(rom, czujnikPrzedKolektorem, 8) == 0;
       bool isAfter = memcmp(rom, czujnikZaKolektorem, 8) == 0;
       before |= isBefore; after |= isAfter;
-      Serial.printf("[DS18B20] Znaleziony %s%s\n", text, isBefore ? " (przed kolektorem)" : isAfter ? " (za kolektorem)" : " (nieprzypisany)");
+      CC_LOG("[DS18B20] Znaleziony %s%s\n", text, isBefore ? " (przed kolektorem)" : isAfter ? " (za kolektorem)" : " (nieprzypisany)");
     }
-    Serial.printf("[DS18B20] Przed: %s | za: %s\n", before ? "OK" : "BRAK", after ? "OK" : "BRAK");
+    CC_LOG("[DS18B20] Przed: %s | za: %s\n", before ? "OK" : "BRAK", after ? "OK" : "BRAK");
   }
 
   ahtAvailable = aht.begin();
-  if (!ahtAvailable) Serial.println("[AHT20] Brak czujnika.");
+  if (!ahtAvailable) CC_LOG("[AHT20] Brak czujnika.\n");
   bmpAvailable = bmp.begin(0x77);
-  if (!bmpAvailable) Serial.println("[BMP280] Brak czujnika pod adresem 0x77.");
+  if (!bmpAvailable) CC_LOG("[BMP280] Brak czujnika pod adresem 0x77.\n");
   pvAvailable = ina219Begin();
-  Serial.printf("[INA219] Panel PV: %s\n", pvAvailable ? "OK" : "BRAK (automatyka nie wystartuje od slonca)");
+  CC_LOG("[INA219] Panel PV: %s\n", pvAvailable ? "OK" : "BRAK (automatyka nie wystartuje od slonca)");
 
   // Moduly ControllerCore: Wi-Fi, OTA, self-diagnostyka, diagnostyka, discovery, sesja MQTT, konsola.
   app.begin(cfg);
+  flagSensorFail = selfDiag.addAppFlag("SENSOR_FAIL");   // #78
   setupDiagnostics();
   cmdSand = app.addCommand(K_SAND);                     // basen/pompa_piaskowa/set (ON/OFF)
   cmdMode = app.addCommand(K_MODE, CcCmdKind::Text);    // basen/tryb_obiegowej/set (auto / reczne ON / reczne OFF)
@@ -779,7 +777,7 @@ void setup() {
   app.onDiagnosticsLog(logDiagnostics);
 
   lastSensorCycle = millis() - SENSOR_INTERVAL_MS; // pierwszy pomiar bez czekania 15 s
-  Serial.println("[START] Inicjalizacja zakonczona.");
+  CC_LOG("[START] Inicjalizacja zakonczona.\n");
 }
 
 // =====================================================

@@ -1,5 +1,6 @@
 #include "CcDiagnostics.h"
 #include "CcJsonWriter.h"
+#include <string.h>
 
 void CcDiagnostics::begin(const CcDeviceInfo& info) {
   _info = info;
@@ -72,7 +73,8 @@ bool CcDiagnostics::publishDiscovery(const CcPublishFn& publish) {
       CC_LOG("[DIAG] Discovery too large: %s\n", _entries[i].key);
       allOk = false;
     } else if (!publish(topic, json, true)) {
-      CC_LOG("[DIAG] Discovery publish failed: %s\n", _entries[i].key);
+      CC_LOG("[DIAG] Discovery publish failed: %s (%u B: temat %u + JSON %u)\n", _entries[i].key,  // #77
+             (unsigned)(7 + strlen(topic) + strlen(json)), (unsigned)strlen(topic), (unsigned)strlen(json));
       allOk = false;
     }
     if (_yield) _yield();

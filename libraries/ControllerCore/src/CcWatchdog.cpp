@@ -5,6 +5,7 @@
 CcWatchdog ccWatchdog;
 
 bool CcWatchdog::begin(uint32_t timeoutMs) {
+  _enabled = false;   // 1.7.0 (#74): po nieudanej konfiguracji enabled() = false (CcApp zglasza NO_WDT)
   esp_task_wdt_config_t config = {};
   config.timeout_ms = timeoutMs;
   config.idle_core_mask = (1U << portNUM_PROCESSORS) - 1U;

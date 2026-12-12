@@ -1,5 +1,6 @@
 #include "CcSettings.h"
 #include <Preferences.h>
+#include "CcTime.h"
 
 static void copyName(char* dst, size_t size, const char* src) {
   size_t n = src ? strlen(src) : 0;
@@ -66,16 +67,23 @@ bool CcSettings::dirty() const {
 
 bool CcSettings::commit(uint32_t now) {
   Preferences prefs;
-  if (!prefs.begin(_ns, false)) { _errors++; _failed = true; _lastFail = now; return false; }
+  if (!prefs.begin(_ns, false)) {
+    if (!_failed) CC_LOG("[SETTINGS] NVS open failed; save postponed.\n");   // log raz na serie bledow; ponowienie w loop()
+    _errors++; _failed = true; _lastFail = now; return false;
+  }
   bool ok = true;
   for (uint8_t i = 0; i < _count; i++) {
     Item& it = _items[i];
     if (!it.dirty) continue;
     if (it.value == it.stored) { it.dirty = false; continue; }   // wrocilo do zapisanej: bez zapisu
-    if (prefs.putInt(it.key, it.value) == 0) { ok = false; _errors++; continue; }
+    if (prefs.putInt(it.key, it.value) == 0) {
+      if (!_failed) CC_LOG("[SETTINGS] NVS write failed: %s\n", it.key);   // log raz na serie bledow
+      ok = false; _errors++; continue;
+    }
     it.stored = it.value;
     it.dirty = false;
     _writes++;
+    CC_LOG("[SETTINGS] Saved %s=%ld (writes: %lu)\n", it.key, (long)it.value, (unsigned long)_writes);   // #71: moment zapisu widoczny w logu
   }
   prefs.end();
   _failed = !ok;
@@ -83,13 +91,18 @@ bool CcSettings::commit(uint32_t now) {
   return ok;
 }
 
+// Uplyw czasu ze znakiem (#71: set() moze dostac millis() pozniejszy niz "now" obiegu) i dociaganie znacznikow
+// (#82 B-1: po ok. 24,8 dnia bez zmian roznica ze znakiem wygladalaby na czas z przyszlosci): zasady w CcTime.h.
+
 void CcSettings::loop(uint32_t now) {
   bool due = false;
   for (uint8_t i = 0; i < _count; i++) {
-    if (_items[i].dirty && now - _items[i].changedAt >= _delay) due = true;
+    ccHoldAge(now, _items[i].changedAt);
+    if (_items[i].dirty && ccElapsed(now, _items[i].changedAt, _delay)) due = true;
   }
+  ccHoldAge(now, _lastFail);
   if (!due) return;
-  if (_failed && now - _lastFail < _delay) return;   // po bledzie ponawiamy dopiero po kolejnym opoznieniu
+  if (_failed && !ccElapsed(now, _lastFail, _delay)) return;   // po bledzie ponawiamy dopiero po kolejnym opoznieniu
   commit(now);
 }
 
@@ -137,7 +150,8 @@ bool CcCounter::commit(uint32_t now) {
 }
 
 void CcCounter::loop(uint32_t now) {
-  if (_dirty && now - _lastCommit >= _interval) commit(now);
+  ccHoldAge(now, _lastCommit);   // #82 (B-1): licznik bez zmian przez >24,8 dnia nie moze odsunac zapisu o kolejne ~24,8 dnia
+  if (_dirty && ccElapsed(now, _lastCommit, _interval)) commit(now);   // #71: jak CcSettings (flush() ustawia millis())
 }
 
 bool CcCounter::flush() {

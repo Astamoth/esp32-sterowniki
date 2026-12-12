@@ -5,10 +5,9 @@
 //
 // Uzycie w szkicu:
 //   #include <CcSecrets.h>
-//   wifiConfig.ssid = CC_WIFI_SSID;  wifiConfig.password = CC_WIFI_PASSWORD;
-//   mqttConfig.server = CC_MQTT_SERVER;  mqttConfig.port = CC_MQTT_PORT;
-//   mqttConfig.user = CC_MQTT_USER;  mqttConfig.password = CC_MQTT_PASSWORD;
-//   otaConfig.password = CC_OTA_PASSWORD;
+//   #include <CcSecretsConfig.h>      // ControllerCore >= 1.7.0
+//   ccConfigFromSecrets(cfg);         // Wi-Fi, MQTT, haslo OTA do CcAppConfig
+// (bez CcApp: wifiConfig.ssid = CC_WIFI_SSID; mqttConfig.server = CC_MQTT_SERVER; otaConfig.password = CC_OTA_PASSWORD; itd.)
 
 #define CC_WIFI_SSID      ""                  // UZUPELNIJ: nazwa sieci Wi-Fi (2,4 GHz)
 #define CC_WIFI_PASSWORD  ""                  // UZUPELNIJ

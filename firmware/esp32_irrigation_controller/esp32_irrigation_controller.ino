@@ -1,15 +1,15 @@
-#include <ControllerCore.h>   // biblioteka ControllerCore >= 1.6.0 (3.6R: CcApp, wspolny schemat tematow)
+#include <ControllerCore.h>   // biblioteka ControllerCore >= 1.7.0 (3.7R)
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <ctype.h>
-#include <esp_timer.h>
 
 // =====================================================
-// ESP32 IRRIGATION CONTROLLER 3.6R
-// Wymaga ControllerCore 1.6.0: fasada CcApp (licznik startow, watchdog, Wi-Fi, OTA, self-diagnostyka, diagnostyka HA,
+// ESP32 IRRIGATION CONTROLLER 3.7R
+// Wymaga ControllerCore 1.7.0: fasada CcApp (licznik startow, watchdog, Wi-Fi, OTA, self-diagnostyka, diagnostyka HA,
 // discovery, sesja MQTT, konsola) i wspolny schemat tematow (#27, #63).
 // Sterowanie zaworami BEZ zmian wzgledem 2.2R: blokada, break-before-make, limit 30 min,
 // awaryjne zamkniecie po 5 min bez lacznosci.
+// 3.7R (#75): czasy w uint32_t (bez zmiany dzialania na ESP32), logi przez CC_LOG.
 // 3.6R (#63): NOWY SCHEMAT tematow i encji (prefiks "nawadnianie" zamiast "esp32_irrigation_controller_v2"):
 // stan zaworu nawadnianie/zawor_01 (open/closed), polecenie nawadnianie/zawor_01/set (OPEN/CLOSE), dostepnosc
 // nawadnianie/status, unique_id esp32_nawadnianie_zawor_01. Nowe urzadzenie w HA ("Sterownik nawadniania"); stare usun
@@ -28,7 +28,7 @@
 // Po resecie wszystkie zawory sa zamkniete (stan bezpieczny), bez przywracania stanu.
 // =====================================================
 
-constexpr const char* FW_VERSION = "3.6R";
+constexpr const char* FW_VERSION = "3.7R";
 
 // ===================================================================
 // WIFI / MQTT / OTA - dane z biblioteki CcSecrets (wspolne dla wszystkich kontrolerow)
@@ -36,13 +36,7 @@ constexpr const char* FW_VERSION = "3.6R";
 // Plik z haslami jest TYLKO na komputerze: Dokumenty/Arduino/libraries/CcSecrets/ (szablon: templates/CcSecrets w repozytorium).
 // Include jest bezwarunkowy: gdy biblioteki brakuje, kompilacja konczy sie bledem zamiast po cichu uzyc pustych danych.
 #include <CcSecrets.h>
-const char* WIFI_SSID     = CC_WIFI_SSID;
-const char* WIFI_PASSWORD = CC_WIFI_PASSWORD;
-const char* MQTT_SERVER   = CC_MQTT_SERVER;
-constexpr uint16_t MQTT_PORT = CC_MQTT_PORT;
-const char* MQTT_USER     = CC_MQTT_USER;
-const char* MQTT_PASSWORD = CC_MQTT_PASSWORD;
-const char* OTA_PASSWORD  = CC_OTA_PASSWORD;
+#include <CcSecretsConfig.h>   // ccConfigFromSecrets(cfg): Wi-Fi, MQTT, haslo OTA (ControllerCore 1.7.0)
 
 // ===================================================================
 // IDENTYFIKATORY URZADZENIA (inne w kazdym kontrolerze)
@@ -59,15 +53,15 @@ const char* MQTT_CLIENT_ID = "ESP32_IRRIGATION_CONTROLLER_V2";   // bez zmian (m
 constexpr uint8_t RELAY_COUNT = 10;
 const uint8_t relayPins[RELAY_COUNT] = { 22, 23, 25, 26, 27, 18, 19, 21, 4, 13 };
 bool relayState[RELAY_COUNT] = { false };
-unsigned long valveOpenTime[RELAY_COUNT] = { 0 };
-constexpr unsigned long MAX_OPEN_TIME_MS = 30UL * 60UL * 1000UL;
-constexpr unsigned long VALVE_SWITCH_DELAY_MS = 100UL;
+uint32_t valveOpenTime[RELAY_COUNT] = { 0 };
+constexpr uint32_t MAX_OPEN_TIME_MS = 30UL * 60UL * 1000UL;
+constexpr uint32_t VALVE_SWITCH_DELAY_MS = 100UL;
 
 // ---------------- BEZPIECZENSTWO ----------------
-constexpr unsigned long MAX_DISCONNECT_TIME_MS = 5UL * 60UL * 1000UL;
+constexpr uint32_t MAX_DISCONNECT_TIME_MS = 5UL * 60UL * 1000UL;
 bool isDisconnected = false;
 bool emergencyShutdownTriggered = false;
-unsigned long disconnectStartTime = 0;
+uint32_t disconnectStartTime = 0;
 
 // ---------------- WATCHDOG ----------------
 constexpr uint32_t WDT_TIMEOUT_MS = 15000; // jak w sterowniku basenu; ustawiany przez reconfigure
@@ -88,7 +82,6 @@ int valveCmd[RELAY_COUNT];      // indeks tematu polecenia kazdego zaworu (z app
 // petla ok. 55 ms, wyskoki do ok. 340-600 ms przy starcie i rozlaczeniu Wi-Fi.
 // Prog petli: nie nizej niz ok. 4 s, bo nieudane polaczenie z brokerem MQTT blokuje petle do ok. 3 s (limit polaczenia
 // TCP); WDT = 15 s, wiec 4 s jest nadal ponizej 1/3 WDT.
-constexpr int16_t  SELFDIAG_WEAK_RSSI_DBM  = -80;      // WEAK_WIFI: RSSI ponizej tego przez 5 min = problem (0 = wylaczone)
 // Pozostale progi self-diagnostyki: domyslne z biblioteki 1.4.0 (blok 70 kB, petla 4 s, wyciek 6 h / 2 kB).
 constexpr uint32_t SELFDIAG_HEAP_LOW_B      = 120000; // wolny heap ponizej = LOW_HEAP
 
@@ -114,13 +107,13 @@ bool publishValveState(uint8_t index) {
 // =====================================================
 void closeValve(uint8_t index, bool publishState = true) {
   if (index >= RELAY_COUNT) return;
-  Serial.printf("[INFO] Zamykanie zaworu %u\n", (unsigned)(index + 1));
+  CC_LOG("[INFO] Zamykanie zaworu %u\n", (unsigned)(index + 1));
   bool wasOpen = relayState[index];
   digitalWrite(relayPins[index], HIGH);
   relayState[index] = false;
   valveOpenTime[index] = 0;
   if (wasOpen && publishState) publishValveState(index);
-  Serial.printf("[INFO] Zawor %u ZAMKNIETY.\n", (unsigned)(index + 1));
+  CC_LOG("[INFO] Zawor %u ZAMKNIETY.\n", (unsigned)(index + 1));
 }
 
 // =====================================================
@@ -130,11 +123,11 @@ void emergencyShutdown() {
   if (emergencyShutdownTriggered) return;
   emergencyShutdownTriggered = true;
   mqtt.clearQueue();
-  Serial.println();
-  Serial.println("================================");
-  Serial.println("[ALARM] AWARYJNE ZAMYKANIE!");
-  Serial.println("[ALARM] Brak Wi-Fi lub MQTT przez 5 minut.");
-  Serial.println("================================");
+  CC_LOG("\n");
+  CC_LOG("================================\n");
+  CC_LOG("[ALARM] AWARYJNE ZAMYKANIE!\n");
+  CC_LOG("[ALARM] Brak Wi-Fi lub MQTT przez 5 minut.\n");
+  CC_LOG("================================\n");
 
   for (uint8_t i = 0; i < RELAY_COUNT; i++) {
     closeValve(i, false);
@@ -146,7 +139,7 @@ void emergencyShutdown() {
       ccWatchdog.feed();
     }
   }
-  Serial.println("[ALARM] Wszystkie zawory ustawione na OFF.");
+  CC_LOG("[ALARM] Wszystkie zawory ustawione na OFF.\n");
 }
 
 // =====================================================
@@ -157,12 +150,12 @@ void openValve(uint8_t index) {
 
   // Powtorne OPEN nie moze przedluzyc czasu otwarcia.
   if (relayState[index]) {
-    Serial.printf("[INFO] Zawor %u jest juz otwarty; timer bez zmian.\n", (unsigned)(index + 1));
+    CC_LOG("[INFO] Zawor %u jest juz otwarty; timer bez zmian.\n", (unsigned)(index + 1));
     publishValveState(index);
     return;
   }
 
-  Serial.printf("[INFO] Otwieranie zaworu %u\n", (unsigned)(index + 1));
+  CC_LOG("[INFO] Otwieranie zaworu %u\n", (unsigned)(index + 1));
   for (uint8_t i = 0; i < RELAY_COUNT; i++) {
     if (i != index && relayState[i]) closeValve(i);
   }
@@ -174,7 +167,7 @@ void openValve(uint8_t index) {
   // Ponowna kontrola blokady po czasie przelaczenia.
   for (uint8_t i = 0; i < RELAY_COUNT; i++) {
     if (i != index && relayState[i]) {
-      Serial.println("[SAFETY] Przerwano otwieranie: inny zawor nadal ma stan ON.");
+      CC_LOG("[SAFETY] Przerwano otwieranie: inny zawor nadal ma stan ON.\n");
       return;
     }
   }
@@ -183,7 +176,7 @@ void openValve(uint8_t index) {
   digitalWrite(relayPins[index], LOW);
   relayState[index] = true;
   publishValveState(index);
-  Serial.printf("[INFO] Zawor %u OTWARTY.\n", (unsigned)(index + 1));
+  CC_LOG("[INFO] Zawor %u OTWARTY.\n", (unsigned)(index + 1));
 }
 
 // =====================================================
@@ -214,7 +207,7 @@ void executeValveCommand(uint8_t topicIndex, bool open) {
 // Encje diagnostyczne biblioteki (uptime, heap, Wi-Fi, reset, self-diag, MQTT) publikuje CcApp po zaworach.
 // =====================================================
 bool publishDiscovery() {
-  Serial.println("[HA] Publikowanie konfiguracji Discovery...");
+  CC_LOG("[HA] Publikowanie konfiguracji Discovery...\n");
   for (uint8_t i = 0; i < RELAY_COUNT; i++) {
     ccWatchdog.feed();
     char key[16];
@@ -232,11 +225,11 @@ bool publishDiscovery() {
     valve.reportsPosition = 0;
     valve.deviceClass = "water";
     if (!app.publishEntity(valve)) {
-      Serial.printf("[HA] Blad publikacji Discovery zaworu %u\n", (unsigned)(i + 1));
+      CC_LOG("[HA] Blad publikacji Discovery zaworu %u\n", (unsigned)(i + 1));
       return false;
     }
   }
-  Serial.println("[HA] Discovery zaworow opublikowane.");
+  CC_LOG("[HA] Discovery zaworow opublikowane.\n");
   return true;
 }
 
@@ -247,7 +240,7 @@ bool publishDiscovery() {
 bool syncValveStates() {
   for (uint8_t i = 0; i < RELAY_COUNT; i++) {
     if (!publishValveState(i)) {
-      Serial.printf("[MQTT] Synchronizacja przerwana na stanie zaworu %u.\n", (unsigned)(i + 1));
+      CC_LOG("[MQTT] Synchronizacja przerwana na stanie zaworu %u.\n", (unsigned)(i + 1));
       return false;
     }
     ccWatchdog.feed();
@@ -259,12 +252,12 @@ bool syncValveStates() {
 // =====================================================
 // MONITOROWANIE CZASU PRACY ZAWOROW
 // =====================================================
-void checkValveTimers(unsigned long now) {
+void checkValveTimers(uint32_t now) {
   for (uint8_t i = 0; i < RELAY_COUNT; i++) {
     if (relayState[i] && (now - valveOpenTime[i] >= MAX_OPEN_TIME_MS)) {
-      Serial.printf("[BEZPIECZENSTWO] Zawor %u przekroczyl 30 minut!\n", (unsigned)(i + 1));
+      CC_LOG("[BEZPIECZENSTWO] Zawor %u przekroczyl 30 minut!\n", (unsigned)(i + 1));
       closeValve(i);
-      Serial.printf("[BEZPIECZENSTWO] Zawor %u automatycznie zamkniety.\n", (unsigned)(i + 1));
+      CC_LOG("[BEZPIECZENSTWO] Zawor %u automatycznie zamkniety.\n", (unsigned)(i + 1));
     }
   }
 }
@@ -273,7 +266,7 @@ void checkValveTimers(unsigned long now) {
 // MONITOROWANIE KOMUNIKACJI
 // Odliczanie trwa, gdy choc jedno z polaczen jest niedostepne.
 // =====================================================
-void checkCommunication(unsigned long now) {
+void checkCommunication(uint32_t now) {
   bool wifiConnected = wifi.connected();
   bool mqttConnected = mqtt.connected();
   // Sesja jest uznawana za gotowa dopiero po synchronizacji 10 stanow zaworow.
@@ -285,20 +278,20 @@ void checkCommunication(unsigned long now) {
       disconnectStartTime = now;
       // Nie wykonuj po reconnect polecen zakolejkowanych przed utrata lacznosci.
       mqtt.clearQueue();
-      Serial.println();
-      Serial.println("[ALARM] Utrata Wi-Fi lub MQTT.");
-      Serial.println("[INFO] Rozpoczeto odliczanie 5 minut.");
+      CC_LOG("\n");
+      CC_LOG("[ALARM] Utrata Wi-Fi lub MQTT.\n");
+      CC_LOG("[INFO] Rozpoczeto odliczanie 5 minut.\n");
     }
     if (!emergencyShutdownTriggered && (now - disconnectStartTime >= MAX_DISCONNECT_TIME_MS)) {
       emergencyShutdown();
     }
   } else if (isDisconnected) {
-    unsigned long disconnectedTime = now - disconnectStartTime;
-    Serial.printf("[INFO] Komunikacja odzyskana. Czas: %lu sekund.\n", disconnectedTime / 1000UL);
+    uint32_t disconnectedTime = now - disconnectStartTime;
+    CC_LOG("[INFO] Komunikacja odzyskana. Czas: %lu sekund.\n", (unsigned long)(disconnectedTime / 1000UL));
     isDisconnected = false;
     // Nie odtwarzamy poprzedniego stanu zaworow.
     emergencyShutdownTriggered = false;
-    Serial.println("[INFO] Sterownik wznowil normalna prace; zawory pozostaja OFF po shutdown.");
+    CC_LOG("[INFO] Sterownik wznowil normalna prace; zawory pozostaja OFF po shutdown.\n");
   }
 }
 
@@ -306,29 +299,9 @@ void checkCommunication(unsigned long now) {
 // DIAGNOSTYKA - log szeregowy co 5 min (CcApp wywoluje przed publikacja diagnostyki do HA; jej brak nie blokuje zaworow)
 // =====================================================
 void logDiagnostics() {
-  Serial.println();
-  Serial.printf("----- DIAGNOSTYKA ESP32 %s -----\n", FW_VERSION);
-  Serial.printf("Uptime: %llu s\n", (unsigned long long)(esp_timer_get_time() / 1000000ULL));
-  Serial.printf("Wolny heap: %u B\n", (unsigned)ESP.getFreeHeap());
-  Serial.printf("Minimalny wolny heap: %u B\n", (unsigned)ESP.getMinFreeHeap());
-  Serial.printf("Najwiekszy wolny blok: %u B\n", (unsigned)ESP.getMaxAllocHeap());
-  Serial.printf("Wi-Fi: %s | reconnecty: %lu\n", wifi.connected() ? "OK" : "BRAK", (unsigned long)wifi.reconnectCount());
-  Serial.printf("MQTT: %s | reconnecty: %lu\n", mqtt.connected() ? "OK" : "BRAK", (unsigned long)mqtt.reconnectCount());
-  Serial.printf("Kolejka MQTT: %u/%u | odrzucone polecenia: %lu\n", mqtt.queueCount(), CcMqttSession::queueSize(), (unsigned long)mqtt.droppedCount());
   for (uint8_t i = 0; i < RELAY_COUNT; i++) {
-    Serial.printf("Zawor %u: %s\n", (unsigned)(i + 1), relayState[i] ? "ON" : "OFF");
+    CC_LOG("Zawor %u: %s\n", (unsigned)(i + 1), relayState[i] ? "ON" : "OFF");
   }
-  Serial.printf("Powod resetu: %s | licznik startow: %lu\n", CcReset::reasonText(), (unsigned long)CcReset::bootCount());
-  {
-    char discReason[40];
-    wifi.formatDisconnectReason(discReason, sizeof(discReason));
-    Serial.printf("RSSI: %d dBm | ostatnie rozlaczenie Wi-Fi: %s\n", wifi.rssi(), discReason);
-    char reason[48];
-    selfDiag.reasonText(reason, sizeof(reason));
-    Serial.printf("Self-diag: %s (%s) | najdluzsza petla: %lu ms\n",
-                  selfDiag.active() ? "PROBLEM" : "OK", reason, (unsigned long)selfDiag.loopWindowMax());
-  }
-  Serial.println("---------------------------------");
 }
 
 // =====================================================
@@ -344,13 +317,13 @@ void setup() {
     valveOpenTime[i] = 0;
   }
 
-  Serial.begin(115200);
+  ccSerialBegin(115200);
   delay(2000); // Przerwa, żeby serial monitor zaczął pokazywać dane
-  Serial.println();
-  Serial.println("================================");
-  Serial.printf(" ESP32 IRRIGATION CONTROLLER %s\n", FW_VERSION);
-  Serial.println("================================");
-  Serial.println("[START] Wszystkie wyjscia ustawione na OFF.");
+  CC_LOG("\n");
+  CC_LOG("================================\n");
+  CC_LOG(" ESP32 IRRIGATION CONTROLLER %s\n", FW_VERSION);
+  CC_LOG("================================\n");
+  CC_LOG("[START] Wszystkie wyjscia ustawione na OFF.\n");
   // Konfiguracja ControllerCore (CcApp, #27). Licznik startow w domyslnej przestrzeni NVS ("cc"/"boots", jak od 3.x).
   CcAppConfig cfg;
   cfg.prefix = DEVICE_PREFIX;
@@ -358,21 +331,10 @@ void setup() {
   cfg.model = DEVICE_MODEL;
   cfg.swVersion = FW_VERSION;
   cfg.watchdogMs = WDT_TIMEOUT_MS;
-  cfg.wifi.ssid = WIFI_SSID;
-  cfg.wifi.password = WIFI_PASSWORD;
-  cfg.wifi.reconnectIntervalMs = 30000;  // proba co 30 s (jak w sterowniku basenu)
-  cfg.wifi.fullRestartEvery = 5;         // co 5. proba pelny restart radia
-  cfg.wifi.disableModemSleep = true;     // stabilniejszy MQTT
+  ccConfigFromSecrets(cfg);   // Wi-Fi, MQTT i haslo OTA z CcSecrets; reszta Wi-Fi i WEAK_WIFI (-80 dBm) to domyslne biblioteki
   cfg.ota.hostname = OTA_HOSTNAME;
-  cfg.ota.password = OTA_PASSWORD;
-  cfg.ota.placeholderPassword = "ZMIEN_HASLO_OTA";
   cfg.selfDiag.heapLowBytes = SELFDIAG_HEAP_LOW_B;
-  cfg.selfDiag.weakRssiDbm = SELFDIAG_WEAK_RSSI_DBM;
-  cfg.mqtt.server = MQTT_SERVER;
-  cfg.mqtt.port = MQTT_PORT;
   cfg.mqtt.clientId = MQTT_CLIENT_ID;
-  cfg.mqtt.user = MQTT_USER;
-  cfg.mqtt.password = MQTT_PASSWORD;
 
   app.beginBoot(cfg);   // licznik startow (log z powodem resetu) i watchdog
 
@@ -394,8 +356,8 @@ void setup() {
   app.onDiscovery(publishDiscovery);
   app.onDiagnosticsLog(logDiagnostics);
 
-  Serial.println("[START] Inicjalizacja zakonczona.");
-  Serial.println("[START] Sterownik gotowy do pracy.");
+  CC_LOG("[START] Inicjalizacja zakonczona.\n");
+  CC_LOG("[START] Sterownik gotowy do pracy.\n");
 }
 
 // =====================================================

@@ -1,5 +1,6 @@
 #include "CcHaDiscovery.h"
 #include "CcJsonWriter.h"
+#include <string.h>
 
 // 1.6.0 (#63): pola wyliczane z klucza (wspolny schemat). Bez klucza = pola encji bez zmian (jak w 1.5).
 struct CcHaResolved {
@@ -114,7 +115,9 @@ bool CcHaDiscovery::publish(const CcHaEntity& e, const CcPublishFn& publish) {
     return false;
   }
   if (!publish(topic, json, true)) {
-    CC_LOG("[HA] Discovery publish failed: %s\n", id);
+    // #77: rozmiar wiadomosci (naglowek 5 B + 2 B dlugosci tematu + temat + JSON) do porownania z CcMqttConfig::bufferSize
+    CC_LOG("[HA] Discovery publish failed: %s (%u B: temat %u + JSON %u)\n", id,
+           (unsigned)(7 + strlen(topic) + strlen(json)), (unsigned)strlen(topic), (unsigned)strlen(json));
     return false;
   }
   remember(e);

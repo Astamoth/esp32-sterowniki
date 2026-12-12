@@ -11,6 +11,7 @@ void CcSelfDiag::begin(const CcSelfDiagConfig& cfg) {
   _active = false;
   _changed = false;
   _mask = 0;
+  _heldMask = 0;
   _appMask = 0;
   _appCount = 0;
   _leakSuspected = false;
@@ -90,6 +91,15 @@ void CcSelfDiag::reportRssi(uint32_t now, int rssiDbm, bool connected) {
   if (now - _weakSince >= _cfg.weakRssiHoldMs) registerProblem(WeakWifi, now, "weak Wi-Fi signal");
 }
 
+void CcSelfDiag::setHeldFlag(uint8_t flag, bool on) {
+  uint8_t next = on ? (uint8_t)(_heldMask | flag) : (uint8_t)(_heldMask & ~flag);
+  if (next == _heldMask) return;
+  _heldMask = next;
+  CC_LOG("[SELFDIAG] %s: %s\n", on ? "Problem" : "Cleared", flag == NoWdt ? "NO_WDT (watchdog inactive)" : "library flag");
+  _changed = true;
+  notify();
+}
+
 int CcSelfDiag::addAppFlag(const char* name) {
   if (!name || _appCount >= 8) return -1;
   _appNames[_appCount] = name;
@@ -114,10 +124,11 @@ void CcSelfDiag::setAppFlag(uint8_t index, bool on) {
 void CcSelfDiag::reasonText(char* out, size_t size) const {
   if (size == 0) return;
   out[0] = 0;
-  if (_mask == 0 && _appMask == 0) { snprintf(out, size, "OK"); return; }
-  const struct { uint8_t bit; const char* text; } items[5] = {
+  uint8_t lib = (uint8_t)(_mask | _heldMask);
+  if (lib == 0 && _appMask == 0) { snprintf(out, size, "OK"); return; }
+  const struct { uint8_t bit; const char* text; } items[6] = {
     { LowHeap, "LOW_HEAP" }, { Fragmented, "FRAGMENTED" },
-    { HeapLeak, "HEAP_LEAK" }, { SlowLoop, "SLOW_LOOP" }, { WeakWifi, "WEAK_WIFI" }
+    { HeapLeak, "HEAP_LEAK" }, { SlowLoop, "SLOW_LOOP" }, { WeakWifi, "WEAK_WIFI" }, { NoWdt, "NO_WDT" }
   };
   size_t len = 0;
   auto add = [&](const char* text) {
@@ -126,6 +137,6 @@ void CcSelfDiag::reasonText(char* out, size_t size) const {
     if (n < 0) return;
     len += ((size_t)n >= size - len) ? (size - len - 1) : (size_t)n;
   };
-  for (uint8_t i = 0; i < 5; i++) if (_mask & items[i].bit) add(items[i].text);
+  for (uint8_t i = 0; i < 6; i++) if (lib & items[i].bit) add(items[i].text);
   for (uint8_t i = 0; i < _appCount; i++) if (_appMask & (1u << i)) add(_appNames[i]);
 }

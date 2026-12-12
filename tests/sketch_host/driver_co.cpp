@@ -1,0 +1,116 @@
+// Scenariusze sterownika CO na komputerze (#72): brak czujnika zasilania = pompa ON (SENSOR_FAIL) takze bez Wi-Fi i MQTT,
+// nastawa spoza zakresu odrzucona, zapis nastawy do NVS dopiero po opoznieniu (#71), reczne wlaczenie,
+// podswietlenie od startu wg czujnika obecnosci i przelacznik "Podswietlenie ekranu CO" (#89).
+// Atrapa 1-Wire nie ma czujnikow (brak impulsu obecnosci), wiec sterownik widzi awarie czujnika zasilania.
+#include "sh_common.h"
+#include <Preferences.h>
+
+static const int RELAY = 0;   // RELAY_PIN w szkicu CO, HIGH = pompa ON
+static const int TFT_LED = 1;    // podswietlenie, HIGH = wlaczone
+static const int PRESENCE = 6;   // LD2410B OUT, HIGH = obecnosc
+
+int main() {
+  shTimeInit();
+  SH_CHECK(shStart(), "sesja MQTT niegotowa");
+  shRunMs(20000);
+  SH_CHECK(g_pinLevel[RELAY] == HIGH, "brak czujnika zasilania: pompa nie pracuje");
+  SH_CHECK(shLast("co/pompa_powod") == "SENSOR_FAIL", "powod pracy pompy nie SENSOR_FAIL");
+  SH_CHECK(shLast("co/diagnostics/problem_reason").find("SENSOR_FAIL") != std::string::npos, "brak SENSOR_FAIL w opisie problemu");
+  SH_CHECK(shLast("co/temp_zasilanie") == "None", "temperatura zasilania nie None");
+  SH_CHECK(shLast("homeassistant/sensor/co/pompa_powod/config").find("entity_category") == std::string::npos,
+           "stan pompy CO jako encja diagnostyczna (#85: ma byc sensorem)");
+
+  // #89: po starcie bez obecnosci podswietlenie gasnie (bez czekania na pierwszy impuls), przelacznik po starcie OFF
+  SH_CHECK(g_pinLevel[TFT_LED] == LOW, "po starcie bez obecnosci podswietlenie nie zgaslo (#89)");
+  SH_CHECK(shLast("co/podswietlenie") == "OFF", "przelacznik Podswietlenie po starcie nie OFF");
+  SH_CHECK(shLast("homeassistant/switch/co/podswietlenie/config").find("\"Podświetlenie ekranu CO\"") != std::string::npos,
+           "nazwa przelacznika w discovery nie \"Podswietlenie ekranu CO\" (D-7 z #82)");
+  g_pinLevel[PRESENCE] = HIGH; shRunMs(500);
+  SH_CHECK(g_pinLevel[TFT_LED] == HIGH, "obecnosc nie zapala podswietlenia");
+  g_pinLevel[PRESENCE] = LOW; shRunMs(4000);
+  SH_CHECK(g_pinLevel[TFT_LED] == HIGH, "podswietlenie zgaslo przed 5 s bez obecnosci");
+  shRunMs(2000);
+  SH_CHECK(g_pinLevel[TFT_LED] == LOW, "podswietlenie nie zgaslo 5 s po obecnosci");
+  shDeliver("co/podswietlenie/set", "ON"); shRunMs(500);
+  SH_CHECK(shLast("co/podswietlenie") == "ON", "przelacznik Podswietlenie ON bez potwierdzenia");
+  shRunMs(60000);
+  SH_CHECK(g_pinLevel[TFT_LED] == HIGH, "Podswietlenie ON: ekran nie swieci bez obecnosci");
+  shDeliver("co/podswietlenie/set", "OFF"); shRunMs(500);
+  SH_CHECK(shLast("co/podswietlenie") == "OFF", "przelacznik Podswietlenie OFF bez potwierdzenia");
+  SH_CHECK(g_pinLevel[TFT_LED] == LOW, "Podswietlenie OFF bez obecnosci: ekran nie zgasl od razu");
+  SH_CHECK(g_pinLevel[RELAY] == HIGH, "podswietlenie zmienilo stan pompy");
+
+  // nastawa: poprawna przyjeta, zapis do NVS dopiero po 10 s od ostatniej zmiany (#71)
+  int writes = Preferences::writes;
+  shDeliver("co/nastawa/set", "25.5");
+  shRunMs(1000);
+  SH_CHECK(shLast("co/nastawa") == "25.5", "nastawa 25.5 nie przyjeta");
+  shDeliver("co/nastawa/set", "26");
+  shRunMs(5000);
+  SH_CHECK(Preferences::writes == writes, "nastawa zapisana do NVS przed uplywem 10 s (#71)");
+  shRunMs(11000);
+  SH_CHECK(Preferences::writes == writes + 1, "nastawa nie zapisana do NVS po 10 s (jeden zapis dla dwoch zmian)");
+  SH_CHECK(shLast("co/nastawa") == "26.0", "nastawa 26 nie przyjeta");
+
+  // nastawa spoza zakresu i bledna liczba: odrzucone, HA dostaje z powrotem obecna wartosc
+  uint32_t dropped = app.mqtt.droppedCount();
+  shDeliver("co/nastawa/set", "99"); shRunMs(500);
+  SH_CHECK(shLast("co/nastawa") == "26.0", "nastawa 99 przyjeta");
+  shDeliver("co/nastawa/set", "2,5"); shDeliver("co/nastawa/set", "nan"); shRunMs(500);
+  SH_CHECK(app.mqtt.droppedCount() == dropped + 2, "bledne liczby nie odrzucone");
+
+  // reczne wlaczenie: stan potwierdzony; awaria czujnika ma pierwszenstwo jako powod
+  shDeliver("co/pompa_reczne/set", "ON"); shRunMs(500);
+  SH_CHECK(shLast("co/pompa_reczne") == "ON", "reczne wlaczenie bez potwierdzenia");
+  shDeliver("co/pompa_reczne/set", "OFF"); shRunMs(500);
+  SH_CHECK(shLast("co/pompa_reczne") == "OFF", "reczne wylaczenie bez potwierdzenia");
+
+  // bez Wi-Fi i MQTT: sterowanie dziala dalej (pompa ON przy awarii czujnika)
+  g_wifiStatus = WL_DISCONNECTED;
+  shRunMs(10UL * 60UL * 1000UL);
+  SH_CHECK(!app.ready(), "sesja gotowa bez Wi-Fi");
+  SH_CHECK(g_pinLevel[RELAY] == HIGH, "bez Wi-Fi pompa przestala pracowac");
+  g_wifiStatus = WL_CONNECTED;
+  shRunMs(60000);
+  SH_CHECK(app.ready(), "sesja niegotowa po powrocie Wi-Fi");
+
+  // #73: konsola czujnikow (atrapa 1-Wire bez czujnikow)
+  size_t from = g_mqttLog.size();
+  auto replied = [&](const std::string& text) {
+    for (size_t i = from; i < g_mqttLog.size(); i++)
+      if (g_mqttLog[i].rfind("PUB\tco/konsola/odp\t", 0) == 0 && g_mqttLog[i].find(text) != std::string::npos) return true;
+    return false;
+  };
+  shDeliver("co/konsola", "czujniki"); shRunMs(500);
+  SH_CHECK(replied("czujniki: 0 na magistrali"), "czujniki: brak listy");
+  shDeliver("co/konsola", "czujnik_zasilania 28:FF:01:02:03:04:05:06"); shRunMs(500);
+  SH_CHECK(replied("wyslij \"czujnik_zasilania <adres> tak\""), "czujnik_zasilania bez tak: brak podpowiedzi");
+  shDeliver("co/konsola", "czujnik_zasilania 28:zz tak"); shRunMs(500);
+  SH_CHECK(replied("niepoprawny adres"), "czujnik_zasilania: bledny adres przyjety");
+  uint8_t rom[8] = {0x28, 0xFF, 0x01, 0x02, 0x03, 0x04, 0x05, 0};
+  rom[7] = CcOneWireBus::crc8(rom, 7);
+  char cmd[64], romText[28];
+  CcDs18b20::formatRom(rom, romText, sizeof(romText));
+  snprintf(cmd, sizeof(cmd), "czujnik_zasilania %s tak", romText);
+  shDeliver("co/konsola", cmd); shRunMs(2000);
+  SH_CHECK(replied("adresu nie ma na magistrali"), "czujnik_zasilania: adres spoza magistrali przyjety");
+  SH_CHECK(g_restarts == 0 && Preferences::bytes.count("co/sup_rom") == 0, "adres spoza magistrali zapisany albo restart");
+  Preferences::bytes["co/sup_rom"].assign(rom, rom + 8);   // jak po wczesniejszym przypisaniu
+  shDeliver("co/konsola", "czujniki"); shRunMs(500);
+  SH_CHECK(replied("brak na magistrali, zasilanie (zapisany)"), "czujniki: brak zapisanego adresu na liscie");
+  int w = Preferences::writes;
+  shDeliver("co/konsola", "czujnik_zasilania zapomnij tak"); shRunMs(500);
+  SH_CHECK(replied("restart sterownika za 1 s") && g_restarts == 0, "zapomnij: brak zapowiedzi restartu albo restart od razu");
+  SH_CHECK(Preferences::bytes.count("co/sup_rom") == 0, "zapomnij: adres nie skasowany");
+  shRunMs(1500);
+  SH_CHECK(g_restarts == 1, "zapomnij: brak restartu po 1 s");
+  SH_CHECK(Preferences::writes > w, "zapomnij: brak zapisu do NVS");
+  shRunMs(5000);
+  SH_CHECK(g_restarts == 1, "restart powtorzony");
+  shDeliver("co/konsola", "pomoc"); shRunMs(500);
+  SH_CHECK(replied("co: czujniki | czujnik_zasilania") && replied("polecenia: encje"), "pomoc bez polecen CO albo wbudowanych");
+
+  if (g_shFails) return 1;
+  printf("scenariusze CO OK\n");
+  return 0;
+}

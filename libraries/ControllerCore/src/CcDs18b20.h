@@ -31,6 +31,9 @@ class CcDs18b20 {
   float value(uint8_t i) const { return i < _count ? _s[i].value : 0.0f; }   // ostatni wazny odczyt
   uint8_t failStreak(uint8_t i) const { return i < _count ? _s[i].failStreak : 0; }
   bool failed(uint8_t i) const { return i < _count && _s[i].failStreak >= _cfg.failLimit; }
+  // 1.7.0 (#82, R-2): ostatni odczyt byl bledny, ale wartosc jeszcze wazna (przed failLimit). Szkic nie publikuje wtedy
+  // temperatury (HA zostaje z ostatnim dobrym odczytem, #78 N-9); od failLimit valid() = false i "None".
+  bool stale(uint8_t i) const { return valid(i) && _s[i].failStreak > 0; }
   uint32_t ageMs(uint8_t i, uint32_t now) const;    // czas od ostatniego waznego odczytu (UINT32_MAX = nigdy)
   bool takeNewSample(uint8_t i);                    // true raz po kazdym nowym waznym odczycie (do reakcji bez odpytywania)
   uint32_t readCount() const { return _cycles; }    // zakonczone cykle odczytu

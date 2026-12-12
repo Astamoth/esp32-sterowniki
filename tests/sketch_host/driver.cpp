@@ -1,15 +1,11 @@
 // Przebieg szkicu na komputerze (atrapy Arduino, Wi-Fi, MQTT, czujnikow): setup(), sesja MQTT, kilkadziesiat sekund
 // pracy, polecenia z discovery i konsola. Dziennik MQTT trafia do pliku; sprawdza go check.py.
 // Nie zastepuje kompilacji pod ESP32 ani testu na sprzecie: sprawdza tematy, encje i kolejnosc publikacji.
-#include <ControllerCore.h>
+#include "sh_common.h"
 #include <string>
 #include <vector>
 #include <cstdio>
 #include <cstring>
-
-void setup();
-void loop();
-extern CcApp app;
 
 static void deliver(const std::string& t, const std::string& p) {
   app.client.cb((char*)t.c_str(), (byte*)p.c_str(), (unsigned)p.size());
@@ -26,6 +22,7 @@ static std::string field(const std::string& json, const char* key) {
 
 int main(int argc, char** argv) {
   const char* out = argc > 1 ? argv[1] : "/tmp/sketch_mqtt.log";
+  shTimeInit();
   g_wifiStatus = WL_CONNECTED;
   g_brokerUp = true;
   setup();

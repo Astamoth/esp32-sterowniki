@@ -11,11 +11,14 @@ extern bool g_failSubscribe;
 
 struct PubSubClient {
   bool _c = false;
+  size_t _buf = 256;   // jak MQTT_MAX_PACKET_SIZE w PubSubClient, do setBufferSize()
   void (*cb)(char*, byte*, unsigned int) = nullptr;
   PubSubClient(WiFiClient&) {}
   bool connected() { if (g_dropConn) _c = false; return _c; }
   bool publish(const char* t, const char* p, bool r = false) {
     if (!connected()) return false;
+    size_t need = 5 + 2 + strlen(t) + strlen(p);   // #77: jak PubSubClient::publish(): naglowek + dlugosc tematu + temat + payload
+    if (need > _buf) { g_mqttLog.push_back(std::string("DROP\t") + t + "\t" + std::to_string(need) + "\t" + std::to_string(_buf)); return false; }
     if (!g_failPublishContains.empty() && std::string(t).find(g_failPublishContains) != std::string::npos) return false;
     g_mqttLog.push_back(std::string("PUB\t") + t + "\t" + p + "\t" + (r ? "1" : "0")); return true; }
   bool subscribe(const char* t) { if (g_failSubscribe) return false; g_mqttLog.push_back(std::string("SUB\t") + t); return true; }
@@ -27,7 +30,7 @@ struct PubSubClient {
   void disconnect() { _c = false; g_mqttLog.push_back("DISCONNECT"); }
   void setServer(const char* s, uint16_t p) { g_mqttLog.push_back(std::string("CFG\tserver\t") + s + ":" + std::to_string(p)); }
   void setCallback(void (*f)(char*, byte*, unsigned int)) { cb = f; }
-  bool setBufferSize(int n) { g_mqttLog.push_back("CFG\tbuffer\t" + std::to_string(n)); return true; }
+  bool setBufferSize(int n) { _buf = (size_t)n; g_mqttLog.push_back("CFG\tbuffer\t" + std::to_string(n)); return true; }
   void setKeepAlive(int n) { g_mqttLog.push_back("CFG\tkeepalive\t" + std::to_string(n)); }
   void setSocketTimeout(int n) { g_mqttLog.push_back("CFG\tsockettimeout\t" + std::to_string(n)); }
   int state() { return -2; }

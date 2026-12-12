@@ -1,4 +1,4 @@
-# ControllerCore 1.6.0
+# ControllerCore 1.7.0
 
 Wspólne moduły niezawodności dla kontrolerów ESP32 (Arduino-ESP32 3.x), wydzielone z firmware
 „ESP32 Pool Controller” i „ESP32 10CH Valve Controller”.
@@ -202,6 +202,7 @@ void loop() {
 - `usun <typ> <klucz>`: usuwa encję z HA (pusty retained config i stan), np. `usun sensor stary_czujnik`.
   Encja, którą sterownik nadal publikuje, wróci przy kolejnym discovery.
 - `discovery`: ponowna publikacja discovery (np. po usunięciu starego urządzenia w HA),
+- `zeruj_licznik tak` (1.7.0): zeruje licznik startów (np. po fazie testów); następny start = 1,
 - `pomoc`; własne polecenia: `app.console.onCommand([](const char* cmd, const char* args, const CcConsole::ReplyFn& reply) { ... })`.
 
 ## Nowości w 1.4.0
@@ -276,5 +277,18 @@ Jeśli nazwa `esp32-xxx.local` nie jest widoczna (częste w Windows), wgrywaj po
 
 ## CcSecrets (B-11)
 
-Wspólny plik z danymi Wi-Fi, MQTT i hasłem OTA dla wszystkich kontrolerów: `extras/CcSecrets/` (skopiuj folder `CcSecrets` do `Dokumenty/Arduino/libraries/`,
-uzupełnij `src/CcSecrets.h`). Szkice używają `CC_WIFI_SSID`, `CC_MQTT_SERVER` itd. Instrukcja w `extras/CcSecrets/README.md`.
+Wspólny plik z danymi Wi-Fi, MQTT i hasłem OTA dla wszystkich kontrolerów: `templates/CcSecrets/` w repozytorium (skopiuj folder `CcSecrets` do `Dokumenty/Arduino/libraries/`,
+uzupełnij `src/CcSecrets.h`). Szkice używają `CC_WIFI_SSID`, `CC_MQTT_SERVER` itd. Instrukcja w `templates/CcSecrets/README.md`.
+
+Od 1.7.0 szkic przenosi dane do konfiguracji jedną funkcją (`CcSecretsConfig.h`, dołączany po `CcSecrets.h`):
+
+```cpp
+#include <ControllerCore.h>
+#include <CcSecrets.h>
+#include <CcSecretsConfig.h>
+...
+CcAppConfig cfg;
+ccConfigFromSecrets(cfg);   // Wi-Fi, MQTT (serwer, port, użytkownik, hasło), hasło OTA
+cfg.ota.hostname = "esp32-basen";
+cfg.mqtt.clientId = "esp32_basen";
+```

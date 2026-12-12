@@ -16,6 +16,24 @@ for topic, payload, retain in pubs:
         if old in topic:
             errors.append('stary temat: ' + topic)
 
+# #77: rozmiar kazdej publikacji discovery wzgledem bufora MQTT (jak PubSubClient: naglowek 5 B + 2 B dlugosci tematu + temat + payload)
+MQTT_BUFFER = 1024
+max_disc = 0
+for r in rows:
+    if r[0] == 'CFG' and len(r) >= 3 and r[1] == 'buffer':
+        MQTT_BUFFER = int(r[2])
+for r in rows:
+    if r[0] == 'DROP' and len(r) >= 4:
+        errors.append('publikacja odrzucona (za duza dla bufora MQTT): %s, %s B > %s B' % (r[1], r[2], r[3]))
+for topic, payload, retain in pubs:
+    if topic.startswith('homeassistant/') and payload:
+        size = 7 + len(topic.encode('utf-8')) + len(payload.encode('utf-8'))
+        max_disc = max(max_disc, size)
+        if size > MQTT_BUFFER:
+            errors.append('discovery %s: %d B > bufor %d B' % (topic, size, MQTT_BUFFER))
+        elif size > 0.9 * MQTT_BUFFER:
+            print('UWAGA (%s): discovery %s zajmuje %d B z %d B bufora MQTT (> 90 %%)' % (prefix, topic, size, MQTT_BUFFER))
+
 entities = {}
 for topic, payload, retain in pubs:
     if not topic.startswith('homeassistant/') or not payload:
@@ -88,4 +106,4 @@ if errors:
     for e in errors:
         print('  ' + e)
     sys.exit(1)
-print('schemat %s OK: %d encji, %d publikacji' % (prefix, len(entities), len(pubs)))
+print('schemat %s OK: %d encji, %d publikacji, najwieksze discovery %d B z %d B bufora' % (prefix, len(entities), len(pubs), max_disc, MQTT_BUFFER))

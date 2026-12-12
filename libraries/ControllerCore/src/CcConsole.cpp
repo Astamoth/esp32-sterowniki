@@ -98,9 +98,13 @@ void CcConsole::execute(const char* line, bool fromMqtt) {
   CC_LOG("[KONSOLA] > %s%s\n", p, fromMqtt ? " (MQTT)" : "");
   ReplyFn r = [this](const char* t) { reply(t); };
   if (_hook && _hook(cmd, args, r)) { _replyMqtt = false; return; }
+  if (_system && _system(cmd, args, r)) { _replyMqtt = false; return; }
 
   if (strcmp(cmd, "pomoc") == 0 || strcmp(cmd, "help") == 0) {
-    reply(_discovery ? "polecenia: encje | usun <typ> <klucz> | discovery | pomoc" : "polecenia: encje | usun <typ> <klucz> | pomoc");
+    char t[160];
+    snprintf(t, sizeof(t), "polecenia: encje | usun <typ> <klucz>%s%s | pomoc", _discovery ? " | discovery" : "",
+             _helpExtra ? _helpExtra : "");
+    reply(t);
   } else if (strcmp(cmd, "encje") == 0) {
     listEntities();
   } else if (strcmp(cmd, "usun") == 0 || strcmp(cmd, "usu\xC5\x84") == 0) {

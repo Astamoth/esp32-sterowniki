@@ -11,7 +11,7 @@ const char* MQTT_SERVER   = "";   // UZUPELNIJ (najlepiej adres IP)
 constexpr uint16_t MQTT_PORT = 1883;
 const char* MQTT_USER     = "";   // UZUPELNIJ
 const char* MQTT_PASSWORD = "";   // UZUPELNIJ
-const char* OTA_PASSWORD  = "CHANGE_ME_OTA";   // UZUPELNIJ (min. 8 znakow), inaczej OTA jest wylaczone
+const char* OTA_PASSWORD  = "ZMIEN_HASLO_OTA";   // UZUPELNIJ (min. 8 znakow), inaczej OTA jest wylaczone
 
 // ===== IDENTYFIKATORY URZADZENIA =====
 const char* OTA_HOSTNAME       = "przyklad-kontroler";

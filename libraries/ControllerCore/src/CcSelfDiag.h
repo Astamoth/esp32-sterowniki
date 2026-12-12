@@ -9,7 +9,7 @@ struct CcSelfDiagConfig {
   uint32_t leakMinDropBytes = 2000;     // i spadek minimum o co najmniej tyle bajtow
   uint32_t heapCheckMs = 10000;
   uint32_t hourMs = 60UL * 60UL * 1000UL;        // (do testow mozna skrocic)
-  int16_t  weakRssiDbm = 0;             // 1.4.0: RSSI ponizej tej wartosci (np. -80) przez weakRssiHoldMs = WEAK_WIFI; 0 = wylaczone
+  int16_t  weakRssiDbm = -80;           // 1.4.0: RSSI ponizej tej wartosci przez weakRssiHoldMs = WEAK_WIFI; 0 = wylaczone (1.7.0: domyslnie -80, #75)
   uint32_t weakRssiHoldMs = 5UL * 60UL * 1000UL;
   uint32_t clearHoldMs = 15UL * 60UL * 1000UL;   // flaga gasnie po tylu ms bez naruszen
 };
@@ -18,7 +18,7 @@ struct CcSelfDiagConfig {
 // Uzycie:  selfDiag.beginLoop();  ...praca loop()...  selfDiag.endLoop(ota.spentMs());
 class CcSelfDiag {
  public:
-  enum : uint8_t { LowHeap = 1, Fragmented = 2, HeapLeak = 4, SlowLoop = 8, WeakWifi = 16 };
+  enum : uint8_t { LowHeap = 1, Fragmented = 2, HeapLeak = 4, SlowLoop = 8, WeakWifi = 16, NoWdt = 32 };
 
   void begin(const CcSelfDiagConfig& cfg = CcSelfDiagConfig());
   void beginLoop();                              // na poczatku loop()
@@ -29,8 +29,8 @@ class CcSelfDiag {
   // Brak polaczenia nie jest slabym sygnalem (to osobna sprawa: dostepnosc w HA).
   void reportRssi(uint32_t now, int rssiDbm, bool connected);
 
-  bool active() const { return _active || _appMask != 0; }
-  uint16_t mask() const { return (uint16_t)(_mask | ((uint16_t)_appMask << 8)); }   // 1.2.0: bity 8..15 = flagi aplikacyjne
+  bool active() const { return _active || _appMask != 0 || _heldMask != 0; }
+  uint16_t mask() const { return (uint16_t)((_mask | _heldMask) | ((uint16_t)_appMask << 8)); }   // 1.2.0: bity 8..15 = flagi aplikacyjne
   void reasonText(char* out, size_t size) const; // "OK" albo "LOW_HEAP,SLOW_LOOP"
 
   bool changed() const { return _changed; }      // zmiana do opublikowania
@@ -44,6 +44,9 @@ class CcSelfDiag {
   // 1.2.0: flagi aplikacyjne (np. SENSOR_FAIL, OVERHEAT) zglaszane przez projekt. Nazwa trafia do "Opis problemu sterownika"
   // (zalecane krotkie, wielkie litery; lacznie z flagami biblioteki tekst musi zmiescic sie w 63 znakach).
   // Flaga trwa tak dlugo, jak ustawia ja projekt (bez wlasnej histerezy), i jest uwzgledniona w active()/changed().
+  // 1.7.0 (#74): flaga biblioteczna trzymana tak dlugo, jak ustawia ja wywolujacy (bez histerezy), np. NoWdt z CcApp.
+  void setHeldFlag(uint8_t flag, bool on);
+
   int addAppFlag(const char* name);                 // indeks 0..7 albo -1; wywolaj po begin()
   void setAppFlag(uint8_t index, bool on);
   bool appFlag(uint8_t index) const { return index < _appCount && (_appMask & (1u << index)); }
@@ -56,6 +59,7 @@ class CcSelfDiag {
   bool _active = false;
   bool _changed = false;
   uint8_t _mask = 0;
+  uint8_t _heldMask = 0;   // 1.7.0 (#74)
   bool _leakSuspected = false;
   uint32_t _lastViolation = 0;
   uint32_t _lastHeapCheck = 0;

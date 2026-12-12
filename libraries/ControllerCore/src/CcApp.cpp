@@ -1,7 +1,10 @@
 #if __has_include(<PubSubClient.h>)
 #include "CcApp.h"
+#include <esp_timer.h>
 
 uint32_t CcApp::beginBoot(const CcAppConfig& cfg) {
+  _bootNs = cfg.bootNamespace;
+  _bootKey = cfg.bootKey;
   uint32_t boots = CcReset::incrementBootCount(cfg.bootNamespace, cfg.bootKey);
   CC_LOG("[START] Powod resetu: %s | licznik startow: %lu\n", CcReset::reasonText(), (unsigned long)boots);
   ccWatchdog.begin(cfg.watchdogMs);
@@ -14,6 +17,8 @@ bool CcApp::begin(const CcAppConfig& cfg) {
   wifi.begin(cfg.wifi);
   ota.begin(cfg.ota);
   selfDiag.begin(cfg.selfDiag);
+  // 1.7.0 (#74): watchdog nieaktywny (blad konfiguracji TWDT w beginBoot) = "Problem sterownika" z NO_WDT.
+  selfDiag.setHeldFlag(CcSelfDiag::NoWdt, !ccWatchdog.enabled());
 
   diag.begin(device.info());
   ha.begin(device.info());
@@ -42,6 +47,8 @@ bool CcApp::begin(const CcAppConfig& cfg) {
   console.begin(ha, diag, mqtt.publisher());
   console.setReplyTopic(_consoleReply);
   console.setDiscovery([this]() { return mqtt.ready() && discoveryHook(); });
+  console.setSystemCommands([this](const char* c, const char* a, const CcConsole::ReplyFn& r) { return systemCommand(c, a, r); },
+                            " | zeruj_licznik tak");
 
   _diagIntervalMs = cfg.diagnosticsIntervalMs;
   _lastDiag = millis();
@@ -95,13 +102,51 @@ void CcApp::loopEnd() {
   uint32_t now = millis();
   if (_diagIntervalMs && now - _lastDiag >= _diagIntervalMs) {
     _lastDiag = now;
-    if (_diagLog) _diagLog();
+    logDiagnostics();
     if (mqtt.ready() && !diag.publishStates(mqtt.publisher())) CC_LOG("[MQTT] Niepelna publikacja diagnostyki.\n");
   }
   selfDiag.reportRssi(millis(), wifi.rssi(), wifi.connected());
   selfDiag.endLoop(ota.spentMs());   // aktualizacja OTA nie jest "wolna petla"
   ccServiceProblemFlag(diag, selfDiag, mqtt.publisher(), mqtt.ready());
   ccWatchdog.feed();
+}
+
+void CcApp::logDiagnostics() {
+  const CcDeviceInfo& di = device.info();
+  CC_LOG("----- DIAGNOSTYKA %s %s (ControllerCore %s) -----\n", device.prefix(), di.swVersion, CC_VERSION);
+  CC_LOG("Uptime: %llu s | powod resetu: %s | licznik startow: %lu\n", (unsigned long long)(esp_timer_get_time() / 1000000LL),
+         CcReset::reasonText(), (unsigned long)CcReset::bootCount());
+  CC_LOG("Heap: wolny %u B | minimum %u B | najwiekszy blok %u B\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(),
+         (unsigned)ESP.getMaxAllocHeap());
+  char disc[40];
+  wifi.formatDisconnectReason(disc, sizeof(disc));
+  CC_LOG("Wi-Fi: %s | RSSI %d dBm | reconnecty %lu | ostatnie rozlaczenie: %s\n", wifi.connected() ? "OK" : "BRAK", wifi.rssi(),
+         (unsigned long)wifi.reconnectCount(), disc);
+  CC_LOG("MQTT: %s | sesja %s | reconnecty %lu | kolejka %u/%u | odrzucone polecenia %lu\n", mqtt.connected() ? "OK" : "BRAK",
+         mqtt.ready() ? "GOTOWA" : "NIEGOTOWA", (unsigned long)mqtt.reconnectCount(), (unsigned)mqtt.queueCount(),
+         (unsigned)CcMqttSession::queueSize(), (unsigned long)mqtt.droppedCount());
+  char reason[64];
+  selfDiag.reasonText(reason, sizeof(reason));
+  CC_LOG("Self-diag: %s (%s) | najdluzsza petla %lu ms\n", selfDiag.active() ? "PROBLEM" : "OK", reason,
+         (unsigned long)selfDiag.loopWindowMax());
+  if (_diagLog) _diagLog();
+  CC_LOG("-----\n");
+}
+
+// 1.7.0 (#67): zerowanie licznika startow (po fazie testow). "tak" chroni przed przypadkowym wyslaniem.
+bool CcApp::systemCommand(const char* cmd, const char* args, const CcConsole::ReplyFn& reply) {
+  if (strcmp(cmd, "zeruj_licznik") != 0) return false;
+  if (strcmp(args, "tak") != 0) {
+    reply("zerowanie licznika startow: wyslij \"zeruj_licznik tak\"");
+    return true;
+  }
+  if (!CcReset::resetBootCount(_bootNs, _bootKey)) {
+    reply("BLAD: nie udalo sie wyzerowac licznika startow (NVS)");
+    return true;
+  }
+  if (mqtt.ready()) diag.publishEntry("boot_count", mqtt.publisher());
+  reply("licznik startow wyzerowany (nastepny start = 1)");
+  return true;
 }
 
 void CcApp::publishDiagnosticsNow() {

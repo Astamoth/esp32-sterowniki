@@ -1,0 +1,42 @@
+name: Ticket wydania
+
+# Po utworzeniu gałęzi wydanie/<nazwa> zakłada ticket "Wydanie <nazwa>" z szablonu
+# .github/ISSUE_TEMPLATE/wydanie.md. Gdy ticket o tym tytule już istnieje (także zamknięty), nic nie robi.
+# Nie tworzy tagów ani wydań. Działa dla gałęzi tworzonych z main, na którym jest ten plik.
+on:
+  create:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  ticket:
+    if: github.ref_type == 'branch' && startsWith(github.ref_name, 'wydanie/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Załóż ticket wydania
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -e
+          name="${BRANCH#wydanie/}"
+          title="Wydanie $name"
+          page=1
+          while :; do
+            json=$(gh api "repos/$REPO/issues?state=all&per_page=100&page=$page")
+            if [ "$(echo "$json" | jq length)" -eq 0 ]; then break; fi
+            num=$(echo "$json" | jq -r --arg t "$title" '[.[] | select(.pull_request == null and .title == $t)][0].number // empty')
+            if [ -n "$num" ]; then echo "Ticket \"$title\" już istnieje: #$num"; exit 0; fi
+            page=$((page + 1))
+          done
+          # etykieta typ:wydanie (tworzona przy pierwszym użyciu)
+          gh api "repos/$REPO/labels/typ:wydanie" >/dev/null 2>&1 \
+            || gh api "repos/$REPO/labels" -f name="typ:wydanie" -f color="5319e7" >/dev/null
+          # treść szablonu bez nagłówka YAML, X -> nazwa wydania
+          body=$(awk 'f>=2 {print} /^---$/ {f++}' .github/ISSUE_TEMPLATE/wydanie.md | sed "s|wydanie/X|wydanie/$name|g")
+          jq -n --arg t "$title" --arg b "$body" '{title: $t, body: $b, labels: ["typ:wydanie"]}' \
+            | gh api "repos/$REPO/issues" --input - --jq '"Utworzono ticket #\(.number): \(.title)"'
