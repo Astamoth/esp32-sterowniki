@@ -7,6 +7,8 @@
 //   bo firmware z LovyanGFX i Wi-Fi jest wiekszy od domyslnej partycji.
 // Wymaga biblioteki CcSecrets (wspolny plik z haslami: Dokumenty/Arduino/libraries/CcSecrets/src/CcSecrets.h).
 //
+// 1.5R (#89): podswietlenie od startu wg czujnika obecnosci (bez stanu "wlaczone do pierwszego impulsu": po restarcie bez ruchu
+//   gasnie po BACKLIGHT_OFF_DELAY_MS); przelacznik HA "Podswietlenie" (co/podswietlenie): ON = swieci zawsze, po restarcie OFF.
 // 1.5R: ControllerCore 1.7.0; stan pompy publikowany co PUMP_PUBLISH_MS liczone od millis() (#71);
 //   polecenia konsoli czujniki i czujnik_zasilania (#73); awaria czujnika powrotu = SENSOR_FAIL (bez wplywu na pompe),
 //   przy bledzie odczytu DS18B20 temperatura nie jest publikowana, od 3. bledu None (#78).
@@ -92,7 +94,8 @@ const char* K_RETURN   = "temp_powrot";
 const char* K_DELTA    = "delta_t";
 const char* K_TREND    = "trend_zasilania";   // C/min; "None" = brak trendu (ticket #52)
 const char* K_PUMP     = "pompa_powod";
-int cmdManual = -1, cmdSetpoint = -1;         // indeksy tematow polecen (z app.addCommand)
+const char* K_BACKLIGHT = "podswietlenie";    // switch: override podswietlenia (#89)
+int cmdManual = -1, cmdSetpoint = -1, cmdBacklight = -1;         // indeksy tematow polecen (z app.addCommand)
 
 // Odczyty z basenu (tylko do wyswietlania): tematy sterownika basenu 5.6R (#63).
 const char* POOL_TEMP_TOPIC   = "basen/temp_powietrza";
@@ -165,8 +168,9 @@ bool reasonPublishedOnce = false;
 // Trend temperatury zasilania (#52): tylko informacja (encja HA i kolor cyfr), nie wplywa na sterowanie pompa.
 TrendCalc supplyTrend;
 TrendHysteresis supplyTrendDir;
-PresenceBacklight presence;   // podswietlenie wg obecnosci (#54); bez czujnika (OUT nigdy HIGH) ekran swieci
+PresenceBacklight presence;   // podswietlenie wg obecnosci (#54, #89); bez czujnika (OUT nigdy HIGH) gasnie po starcie
 bool backlightOn = true;
+bool backlightForced = false;   // #89: przelacznik "Podswietlenie" (ON = swieci zawsze); po restarcie zawsze OFF
 int supplyIdx = -1, returnIdx = -1;
 bool supplyAssigned = false, returnPresent = false, supplyAmbiguous = false;
 uint8_t supplyRom[8] = {0};
@@ -380,6 +384,7 @@ const char* returnStatus() {
 // =====================================================
 bool pubSetpoint() { return app.publishFloat(K_SETPOINT, settings.get(kSetpoint) / 10.0f, true, 1); }
 bool pubManual() { return app.publishOnOff(K_MANUAL, manualOverride); }
+bool pubBacklight() { return app.publishOnOff(K_BACKLIGHT, backlightForced); }
 bool pubPump() {
   bool ok = app.publishText(K_PUMP, coReasonText(logic.reason()));
   if (ok) { lastPublishedReason = logic.reason(); reasonPublishedOnce = true; lastPumpPublish = millis(); }
@@ -406,7 +411,7 @@ bool pubMeasurements() {
   return ok;
 }
 bool syncStates() {
-  return pubManual() && pubSetpoint() && pubPump() && pubMeasurements();
+  return pubManual() && pubBacklight() && pubSetpoint() && pubPump() && pubMeasurements();
 }
 
 // =====================================================
@@ -418,6 +423,10 @@ bool publishDiscovery() {
 
   e = CcHaDiscovery::entity("switch", K_MANUAL, "Pompa CO ręczne włączenie", true);
   e.payloadOn = "ON"; e.payloadOff = "OFF"; e.stateOn = "ON"; e.stateOff = "OFF"; e.icon = "mdi:pump";
+  ok &= app.publishEntity(e);
+
+  e = CcHaDiscovery::entity("switch", K_BACKLIGHT, "Podświetlenie", true);   // #89: ON = swieci zawsze, OFF = wg obecnosci
+  e.payloadOn = "ON"; e.payloadOff = "OFF"; e.stateOn = "ON"; e.stateOff = "OFF"; e.icon = "mdi:monitor-shimmer";
   ok &= app.publishEntity(e);
 
   e = CcHaDiscovery::entity("number", K_SETPOINT, "Temperatura załączania pompy CO", true);
@@ -475,6 +484,10 @@ void executeBool(uint8_t index, bool on) {
     manualOverride = on;
     CC_LOG("[POMPA] Reczne wlaczenie: %s\n", on ? "ON" : "OFF");
     pubManual();
+  } else if ((int)index == cmdBacklight) {   // #89: override podswietlenia (tylko ekran, nie sterowanie)
+    backlightForced = on;
+    CC_LOG("[EKRAN] Podswietlenie stale: %s\n", on ? "ON" : "OFF");
+    pubBacklight();
   }
 }
 
@@ -531,7 +544,7 @@ void logDiagnostics() {
 // SETUP / LOOP
 // =====================================================
 void setup() {
-  // Stan bezpieczny PIERWSZY: pompa OFF, dotyk nieaktywny, podswietlenie wlaczone.
+  // Stan bezpieczny PIERWSZY: pompa OFF, dotyk nieaktywny, podswietlenie wlaczone (bez obecnosci gasnie po BACKLIGHT_OFF_DELAY_MS, #89).
   pinMode(RELAY_PIN, OUTPUT);
   digitalWrite(RELAY_PIN, LOW);
   pinMode(TFT_T_CS, OUTPUT);
@@ -539,7 +552,7 @@ void setup() {
   pinMode(TFT_T_IRQ, INPUT_PULLUP);
   pinMode(TFT_LED, OUTPUT);
   digitalWrite(TFT_LED, HIGH);
-  pinMode(PRESENCE_PIN, INPUT_PULLDOWN);   // niepodlaczony sensor = LOW (ekran i tak swieci, dopoki OUT nie da HIGH)
+  pinMode(PRESENCE_PIN, INPUT_PULLDOWN);   // niepodlaczony sensor = LOW (brak obecnosci: ekran gasnie po BACKLIGHT_OFF_DELAY_MS, #89)
   presence.offDelayMs = BACKLIGHT_OFF_DELAY_MS;
   presence.begin(millis());
 
@@ -591,6 +604,7 @@ void setup() {
   setupDiagnostics();
   cmdManual = app.addCommand(K_MANUAL);                          // co/pompa_reczne/set (ON/OFF)
   cmdSetpoint = app.addCommand(K_SETPOINT, CcCmdKind::Number);   // co/nastawa/set (liczba)
+  cmdBacklight = app.addCommand(K_BACKLIGHT);                    // co/podswietlenie/set (ON/OFF, #89)
   extPoolTemp = mqtt.addExternalTopic(POOL_TEMP_TOPIC);          // odczyty basenu (tylko odczyt)
   extPoolHum = mqtt.addExternalTopic(POOL_HUM_TOPIC);
   extPoolPress = mqtt.addExternalTopic(POOL_PRESS_TOPIC);
@@ -644,12 +658,13 @@ void loop() {
     display.update(now, sc);
   }
   updateStatusLed();
-  {   // podswietlenie wg obecnosci (#54); nie wplywa na sterowanie pompa
-    bool on = presence.update(now, digitalRead(PRESENCE_PIN) == HIGH);
+  {   // podswietlenie wg obecnosci albo stale (#54, #89); nie wplywa na sterowanie pompa
+    bool on = presence.update(now, digitalRead(PRESENCE_PIN) == HIGH, backlightForced);
     if (on != backlightOn) {
       backlightOn = on;
       digitalWrite(TFT_LED, on ? HIGH : LOW);
-      CC_LOG("[EKRAN] Podswietlenie %s (obecnosc: %s)\n", on ? "WLACZONE" : "WYLACZONE", on ? "TAK" : "NIE");
+      CC_LOG("[EKRAN] Podswietlenie %s (obecnosc: %s, stale: %s)\n", on ? "WLACZONE" : "WYLACZONE",
+             presence.presenceOn() ? "TAK" : "NIE", backlightForced ? "ON" : "OFF");
     }
   }
 

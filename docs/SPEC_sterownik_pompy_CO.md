@@ -73,7 +73,7 @@ Piny: przekaźnik GPIO0, DS18B20 GPIO2 (według zdjęcia nadruku płytki). Brak 
 - **Biblioteka: LovyanGFX** (wybór użytkownika). Przed wdrożeniem trzeba sprawdzić próbną kompilacją, że działa z ESP32-C6 i Arduino-ESP32 3.x (TFT_eSPI nie kompiluje się na C6).
 - **Zakres tej iteracji (zatwierdzony):** uruchomienie wyświetlacza i pokazanie **temperatury z czujnika (zasilanie) oraz aktualnej nastawy** (statyczne odczyty, odświeżane tylko po zmianie). Stanu pompy na ekranie nie pokazujemy. **Bez dotyku** (okablowanie gotowe, oprogramowanie nie korzysta).
 - **Kolejna iteracja (plan):** dodatkowo odczyty ze sterownika basenowego (temperatura, wilgotność, ciśnienie) przez subskrypcję jego tematów MQTT. Wymaga w bibliotece subskrypcji tematów zewnętrznych i obsługi „brak danych” (zob. B-32).
-- **Podświetlenie:** na stałe włączone. W przyszłości sterowanie czujnikiem obecności (pomysł użytkownika, poza zakresem).
+- **Podświetlenie:** sterowane czujnikiem obecności LD2410B (#54) od samego startu (#89): po restarcie bez ruchu gaśnie po 10 s, przy obecności świeci i gaśnie 10 s po jej ustaniu. Przełącznik HA „Podświetlenie” (`co/podswietlenie`): ON = świeci zawsze, OFF = według czujnika; po restarcie zawsze OFF. Awarii czujnika nie da się wykryć (#78): obejście to przełącznik ON.
 - Wyświetlacz nie może wpływać na sterowanie pompą: rysowanie nieblokujące dłużej niż próg pętli, błąd wyświetlacza nie zatrzymuje logiki.
 - Okablowanie **kompletne, razem z dotykiem** (decyzja użytkownika), aby później nie przerabiać:
 

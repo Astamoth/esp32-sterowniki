@@ -1,10 +1,13 @@
 // Scenariusze sterownika CO na komputerze (#72): brak czujnika zasilania = pompa ON (SENSOR_FAIL) takze bez Wi-Fi i MQTT,
-// nastawa spoza zakresu odrzucona, zapis nastawy do NVS dopiero po opoznieniu (#71), reczne wlaczenie.
+// nastawa spoza zakresu odrzucona, zapis nastawy do NVS dopiero po opoznieniu (#71), reczne wlaczenie,
+// podswietlenie od startu wg czujnika obecnosci i przelacznik "Podswietlenie" (#89).
 // Atrapa 1-Wire nie ma czujnikow (brak impulsu obecnosci), wiec sterownik widzi awarie czujnika zasilania.
 #include "sh_common.h"
 #include <Preferences.h>
 
 static const int RELAY = 0;   // RELAY_PIN w szkicu CO, HIGH = pompa ON
+static const int TFT_LED = 1;    // podswietlenie, HIGH = wlaczone
+static const int PRESENCE = 6;   // LD2410B OUT, HIGH = obecnosc
 
 int main() {
   shTimeInit();
@@ -14,6 +17,24 @@ int main() {
   SH_CHECK(shLast("co/pompa_powod") == "SENSOR_FAIL", "powod pracy pompy nie SENSOR_FAIL");
   SH_CHECK(shLast("co/diagnostics/problem_reason").find("SENSOR_FAIL") != std::string::npos, "brak SENSOR_FAIL w opisie problemu");
   SH_CHECK(shLast("co/temp_zasilanie") == "None", "temperatura zasilania nie None");
+
+  // #89: po starcie bez obecnosci podswietlenie gasnie (bez czekania na pierwszy impuls), przelacznik po starcie OFF
+  SH_CHECK(g_pinLevel[TFT_LED] == LOW, "po starcie bez obecnosci podswietlenie nie zgaslo (#89)");
+  SH_CHECK(shLast("co/podswietlenie") == "OFF", "przelacznik Podswietlenie po starcie nie OFF");
+  g_pinLevel[PRESENCE] = HIGH; shRunMs(500);
+  SH_CHECK(g_pinLevel[TFT_LED] == HIGH, "obecnosc nie zapala podswietlenia");
+  g_pinLevel[PRESENCE] = LOW; shRunMs(9000);
+  SH_CHECK(g_pinLevel[TFT_LED] == HIGH, "podswietlenie zgaslo przed 10 s bez obecnosci");
+  shRunMs(2000);
+  SH_CHECK(g_pinLevel[TFT_LED] == LOW, "podswietlenie nie zgaslo 10 s po obecnosci");
+  shDeliver("co/podswietlenie/set", "ON"); shRunMs(500);
+  SH_CHECK(shLast("co/podswietlenie") == "ON", "przelacznik Podswietlenie ON bez potwierdzenia");
+  shRunMs(60000);
+  SH_CHECK(g_pinLevel[TFT_LED] == HIGH, "Podswietlenie ON: ekran nie swieci bez obecnosci");
+  shDeliver("co/podswietlenie/set", "OFF"); shRunMs(500);
+  SH_CHECK(shLast("co/podswietlenie") == "OFF", "przelacznik Podswietlenie OFF bez potwierdzenia");
+  SH_CHECK(g_pinLevel[TFT_LED] == LOW, "Podswietlenie OFF bez obecnosci: ekran nie zgasl od razu");
+  SH_CHECK(g_pinLevel[RELAY] == HIGH, "podswietlenie zmienilo stan pompy");
 
   // nastawa: poprawna przyjeta, zapis do NVS dopiero po 10 s od ostatniej zmiany (#71)
   int writes = Preferences::writes;
