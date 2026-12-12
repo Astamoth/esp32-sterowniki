@@ -64,7 +64,7 @@ int main() {
     CHECK(near(r.distanceCm, 51.5f));
   }
 
-  // przeliczenie: glowica 25 cm nad maksimum, wysokosc 120 cm, 10 m3
+  // przeliczenie (domyslne ustawienia): glowica 145 cm nad dnem, 100 % = 120 cm, 10000 L (glowica 25 cm nad maksimum)
   SzTank t;
   {
     SzLevel l = szLevelFromDistance(145.0f, t);   // dno
@@ -77,6 +77,35 @@ int main() {
     CHECK(near(l.levelCm, 0) && near(l.percent, 0));
     l = szLevelFromDistance(13.0f, t);            // ponad maksimum: bez obcinania od gory
     CHECK(near(l.percent, 110) && near(l.volumeM3, 11));
+  }
+
+  // inna geometria z HA (#90): dno 180 cm, 100 % = 150 cm, 6000 L
+  {
+    SzTank g; g.bottomCm = 180; g.fullCm = 150; g.capacityL = 6000;
+    SzLevel l = szLevelFromDistance(105.0f, g);   // 75 cm cieczy = polowa
+    CHECK(near(l.levelCm, 75) && near(l.percent, 50) && near(l.volumeM3, 3));
+    l = szLevelFromDistance(30.0f, g);            // pelny
+    CHECK(near(l.percent, 100) && near(l.volumeM3, 6));
+  }
+
+  // uklad pol geometrii (#90): glowica co najmniej 20 cm (martwa strefa) nad poziomem 100 %
+  {
+    CHECK(szGeometryValid(145, 120, 20));
+    CHECK(szGeometryValid(140, 120, 20));    // dokladnie 20 cm: filtr przyjmuje odczyt rowny granicy
+    CHECK(!szGeometryValid(139, 120, 20));
+    CHECK(!szGeometryValid(100, 120, 20));   // 100 % wyzej niz glowica
+    CHECK(!szGeometryValid(145, 0, 20));
+  }
+
+  // harmonogram po zmianie interwalu (#90)
+  {
+    const uint32_t H = 3600000UL, M = 60000UL;
+    CHECK(szNextBlockAt(1000, H, 1000 + 10 * M) == 1000 + H);           // dluzszy/rowny: od konca ostatniego bloku
+    CHECK(szNextBlockAt(1000, 15 * M, 1000 + 10 * M) == 1000 + 15 * M); // krotszy, jeszcze nie minal
+    CHECK(szNextBlockAt(1000, 15 * M, 1000 + 40 * M) == 1000 + 40 * M); // krotszy i juz minal: od razu
+    uint32_t last = 4294967295UL - 5 * M;                                // przez przepelnienie millis()
+    CHECK(szNextBlockAt(last, 15 * M, last + 10 * M) == last + 15 * M);
+    CHECK(szNextBlockAt(last, 15 * M, last + 20 * M) == last + 20 * M);
   }
 
   // licznik bledow: flaga po 6 kolejnych blednych blokach, gasnie po pierwszym dobrym

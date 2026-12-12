@@ -7,17 +7,23 @@
 // CZUJNIK: wodoodporny ultradzwiekowy RCWL-1655 w trybie GPIO (zgodny z HC-SR04: Trig/Echo).
 //   VCC -> 3V3 (wtedy Echo ma 3,3 V; przy zasilaniu 5 V Echo MUSI miec dzielnik, np. 1k szeregowo + 2k do GND),
 //   GND -> GND, Trig -> PIN_TRIG, Echo -> PIN_ECHO. Martwa strefa ok. 20 cm, zasieg ok. 4 m.
-//   Glowica we wlazie nad zbiornikiem, ok. 25 cm nad maksymalnym poziomem cieczy. Bez kompensacji temperatury.
+//   Glowica we wlazie nad zbiornikiem, ok. 30 cm nad poziomem 100 % (min. DIST_MIN_CM = 20 cm). Bez kompensacji temperatury.
+//
+// KONFIGURACJA Z HA (#90, encje config, zapis w NVS 10 s po ostatniej zmianie, domyslnie stale z CFG_*_DEFAULT):
+//   odleglosc_dna (cm, glowica -> dno), poziom_100 (cm cieczy nad dnem przy 100 %), pojemnosc (L przy 100 %),
+//   interwal_pomiaru (min). Wymagane: odleglosc_dna - poziom_100 >= DIST_MIN_CM; zla wartosc odrzucona, pole w HA wraca.
 //
 // DZIALANIE (firmware tylko mierzy, filtruje i publikuje; alarmy i automatyzacje w HA):
-//   - co MEASURE_INTERVAL_MS blok SAMPLES_PER_BLOCK strzalow co SAMPLE_GAP_MS (jeden strzal na obieg loop()),
-//   - filtr (SzamboLevel.h): odrzucenie brakow echa i wartosci poza DIST_MIN_CM..DIST_MAX_CM, mediana, srednia z probek
+//   - co interwal_pomiaru blok SAMPLES_PER_BLOCK strzalow co SAMPLE_GAP_MS (jeden strzal na obieg loop()),
+//   - filtr (SzamboLevel.h): odrzucenie brakow echa i wartosci poza DIST_MIN_CM..(dno + DIST_MAX_MARGIN_CM), mediana, srednia z probek
 //     w pasie +-SPREAD_CM wokol mediany; blok dobry, gdy w pasie jest co najmniej MIN_GOOD_SAMPLES probek,
 //   - wynik -> szambo/odleglosc, szambo/poziom, szambo/napelnienie, szambo/objetosc (retained),
 //   - bledny blok: wynik NIE jest publikowany ponownie (w HA zostaje ostatni z jego czasem), proba po RETRY_INTERVAL_MS;
 //     FAIL_BLOCKS_LIMIT kolejnych bledow = flaga SENSOR_FAIL ("Problem sterownika") i puste stany pomiarow,
 //   - pierwszy blok zaraz po starcie (nie czeka na Wi-Fi/MQTT); wynik idzie w synchronizacji sesji.
-//   Zbiornik o stalym przekroju: objetosc = napelnienie * TANK_CAPACITY_M3 (inny ksztalt = krzywa, osobny ticket).
+//   - po zmianie geometrii z HA: przeliczenie z ostatniej dobrej odleglosci i publikacja od razu (tylko gdy ostatni
+//     blok byl dobry; samej odleglosci nie publikujemy ponownie, to stary pomiar),
+//   Zbiornik o stalym przekroju: objetosc = napelnienie * pojemnosc (inny ksztalt = krzywa, osobny ticket).
 // Konsola (Serial albo szambo/konsola): zmierz | surowe | pomiar | encje | usun <typ> <klucz> | discovery | pomoc
 // =====================================================
 
@@ -53,24 +59,33 @@ constexpr uint8_t PIN_TRIG = 26;   // wyjscie: impuls wyzwalajacy 10 us
 constexpr uint8_t PIN_ECHO = 27;   // wejscie: impuls echa (3,3 V!)
 
 // ===================================================================
-// ZBIORNIK (do poprawy po pomiarze tasma)
+// ZBIORNIK I INTERWAL: ustawienia z HA (#90) - wartosci domyslne i zakresy (calkowite)
 // ===================================================================
-constexpr float SENSOR_TO_FULL_CM = 25.0f;    // glowica czujnika -> maksymalny poziom cieczy
-constexpr float TANK_HEIGHT_CM    = 120.0f;   // maksymalny poziom cieczy -> dno
-constexpr float TANK_CAPACITY_M3  = 10.0f;    // pojemnosc przy maksymalnym poziomie
+constexpr int32_t CFG_BOTTOM_DEFAULT_CM   = 145;     // glowica -> dno (25 cm nad 100 % + 120 cm)
+constexpr int32_t CFG_BOTTOM_MIN_CM       = 50;
+constexpr int32_t CFG_BOTTOM_MAX_CM       = 400;     // zasieg RCWL-1655
+constexpr int32_t CFG_FULL_DEFAULT_CM     = 120;     // poziom cieczy nad dnem przy 100 %
+constexpr int32_t CFG_FULL_MIN_CM         = 10;
+constexpr int32_t CFG_FULL_MAX_CM         = 380;
+constexpr int32_t CFG_CAPACITY_DEFAULT_L  = 10000;   // pojemnosc przy 100 %
+constexpr int32_t CFG_CAPACITY_MIN_L      = 100;
+constexpr int32_t CFG_CAPACITY_MAX_L      = 50000;
+constexpr int32_t CFG_INTERVAL_DEFAULT_MIN = 60;     // blok pomiarowy co 1 h (wyzwalacz SMS w HA zaklada 1 h, #79)
+constexpr int32_t CFG_INTERVAL_MIN_MIN    = 15;
+constexpr int32_t CFG_INTERVAL_MAX_MIN    = 120;
+constexpr uint32_t CFG_COMMIT_DELAY_MS    = 10000;   // zapis do NVS po ostatniej zmianie (ochrona flash)
 
 // ===================================================================
 // POMIAR: CZASY I PROGI
 // ===================================================================
-constexpr uint32_t MEASURE_INTERVAL_MS = 60UL * 60UL * 1000UL;   // blok pomiarowy co 1 h
 constexpr uint32_t RETRY_INTERVAL_MS   = 10UL * 60UL * 1000UL;   // po blednym bloku nastepna proba po 10 min
 constexpr uint32_t FIRST_BLOCK_DELAY_MS = 5000;                  // pierwszy blok po starcie
 constexpr uint8_t  SAMPLES_PER_BLOCK   = 15;                     // strzalow w bloku
 constexpr uint32_t SAMPLE_GAP_MS       = 100;                    // odstep strzalow (wygasniecie poglosu w zbiorniku)
 constexpr uint32_t ECHO_TIMEOUT_US     = 30000;                  // limit pulseIn (ok. 5 m); brak echa = 0
 constexpr float    SOUND_SPEED_MPS     = 343.0f;                 // ok. 20 C (bez kompensacji temperatury)
-constexpr float    DIST_MIN_CM         = 20.0f;                  // martwa strefa czujnika
-constexpr float    DIST_MAX_CM         = SENSOR_TO_FULL_CM + TANK_HEIGHT_CM + 30.0f;   // dalej niz dno + 30 cm = odrzucone
+constexpr int32_t  DIST_MIN_CM         = 20;                     // martwa strefa czujnika (tez min. glowica -> 100 %)
+constexpr int32_t  DIST_MAX_MARGIN_CM  = 30;                     // dalej niz dno + 30 cm = odrzucone
 constexpr float    SPREAD_CM           = 3.0f;                   // pas wokol mediany
 constexpr uint8_t  MIN_GOOD_SAMPLES    = 8;                      // min. probek w pasie (z 15)
 constexpr uint8_t  FAIL_BLOCKS_LIMIT   = 6;                      // kolejne bledne bloki -> SENSOR_FAIL (ok. 1 h przy 10 min)
@@ -83,9 +98,15 @@ const char* K_DISTANCE = "odleglosc";
 const char* K_LEVEL    = "poziom";
 const char* K_PERCENT  = "napelnienie";
 const char* K_VOLUME   = "objetosc";
+const char* K_CFG_BOTTOM   = "odleglosc_dna";      // number, config (#90)
+const char* K_CFG_FULL     = "poziom_100";
+const char* K_CFG_CAPACITY = "pojemnosc";
+const char* K_CFG_INTERVAL = "interwal_pomiaru";
 
 static_assert(SAMPLES_PER_BLOCK <= SZ_MAX_SAMPLES, "za duzo probek w bloku");
 static_assert(MIN_GOOD_SAMPLES <= SAMPLES_PER_BLOCK, "MIN_GOOD_SAMPLES > SAMPLES_PER_BLOCK");
+static_assert(CFG_BOTTOM_DEFAULT_CM - CFG_FULL_DEFAULT_CM >= DIST_MIN_CM, "domyslna geometria w martwej strefie");
+static_assert((CFG_BOTTOM_MAX_CM + DIST_MAX_MARGIN_CM) * 20000.0 / 343.0 < ECHO_TIMEOUT_US, "zakres poza limitem pulseIn");
 
 // ---------------- OBIEKTY ----------------
 CcApp app;
@@ -94,6 +115,11 @@ CcWifi& wifi = app.wifi;
 CcSelfDiag& selfDiag = app.selfDiag;
 CcDiagnostics& diag = app.diag;
 int flagSensorFail = -1;
+
+// ---------------- USTAWIENIA (#90) ----------------
+CcSettings settings;
+int sBottom = -1, sFull = -1, sCapacity = -1, sInterval = -1;          // indeksy w settings
+int cmdBottom = -1, cmdFull = -1, cmdCapacity = -1, cmdInterval = -1;  // indeksy polecen (z app.addCommand)
 
 // ---------------- STAN POMIARU ----------------
 SzFilterParams filterParams;
@@ -104,12 +130,26 @@ uint8_t sampleCount = 0;
 bool blockActive = false;
 uint32_t nextBlockAt = 0;       // millis() startu nastepnego bloku
 uint32_t lastShotAt = 0;
+uint32_t lastBlockAt = 0;       // millis() konca ostatniego bloku
 SzBlockResult lastBlock;        // ostatni blok (dobry albo bledny)
 SzBlockResult lastGood;         // ostatni dobry blok
 SzLevel lastLevel;
 bool haveGood = false;
 bool publishPending = false;    // wynik albo puste stany czekaja na gotowa sesje
 uint32_t blockCounter = 0;
+
+// =====================================================
+// USTAWIENIA: geometria i interwal (#90)
+// =====================================================
+uint32_t measureIntervalMs() { return (uint32_t)settings.get((uint8_t)sInterval) * 60000UL; }
+
+// Geometria z ustawien -> przeliczenie i granica filtra (nowa granica dziala od nastepnego bloku).
+void applyGeometry() {
+  tank.bottomCm = (float)settings.get((uint8_t)sBottom);
+  tank.fullCm = (float)settings.get((uint8_t)sFull);
+  tank.capacityL = (float)settings.get((uint8_t)sCapacity);
+  filterParams.maxCm = tank.bottomCm + (float)DIST_MAX_MARGIN_CM;
+}
 
 // =====================================================
 // CZUJNIK
@@ -133,6 +173,7 @@ void startBlock(uint32_t now) {
 void finishBlock(uint32_t now) {
   blockActive = false;
   blockCounter++;
+  lastBlockAt = now;
   lastBlock = szFilterBlock(samples, sampleCount, filterParams);
   bool flagChanged = failCounter.update(lastBlock.ok());
 
@@ -141,7 +182,7 @@ void finishBlock(uint32_t now) {
     lastLevel = szLevelFromDistance(lastBlock.distanceCm, tank);
     haveGood = true;
     publishPending = true;
-    nextBlockAt = now + MEASURE_INTERVAL_MS;
+    nextBlockAt = now + measureIntervalMs();
     CC_LOG("[POMIAR] #%lu OK: %.1f cm | poziom %.1f cm | %.1f %% | %.2f m3 | probki %u/%u\n",
            (unsigned long)blockCounter, (double)lastBlock.distanceCm, (double)lastLevel.levelCm,
            (double)lastLevel.percent, (double)lastLevel.volumeM3, (unsigned)lastBlock.good, (unsigned)lastBlock.total);
@@ -157,7 +198,7 @@ void finishBlock(uint32_t now) {
     CC_LOG("[POMIAR] Awaria czujnika poziomu: %s\n", failCounter.failed() ? "TAK (SENSOR_FAIL)" : "koniec");
   }
   if (flagSensorFail >= 0) selfDiag.setAppFlag((uint8_t)flagSensorFail, failCounter.failed());
-  app.publishDiagnosticsNow();   // stan pomiaru, probki, bledy (tylko przy gotowej sesji)
+  app.publishDiagnosticsNow();   // stan pomiaru (tylko przy gotowej sesji)
 }
 
 // Jeden krok pomiaru na obieg loop(): co najwyzej jeden strzal (pulseIn maks. ECHO_TIMEOUT_US).
@@ -178,13 +219,14 @@ void measureStep() {
 // =====================================================
 // Ostatni dobry wynik tylko, gdy ostatni blok byl dobry (blad pojedynczego bloku nie odswieza starego wyniku);
 // po progu bledow puste stany (HA: "nieznany"); w pozostalych przypadkach nic (zostaje retained).
+bool pubLevel() {   // wielkosci zalezne od geometrii
+  return app.publishFloat(K_LEVEL, lastLevel.levelCm, true, 1) &&
+         app.publishFloat(K_PERCENT, lastLevel.percent, true, 1) &&
+         app.publishFloat(K_VOLUME, lastLevel.volumeM3, true, 2);
+}
+
 bool pubMeasurements() {
-  if (lastBlock.ok()) {
-    return app.publishFloat(K_DISTANCE, lastGood.distanceCm, true, 1) &&
-           app.publishFloat(K_LEVEL, lastLevel.levelCm, true, 1) &&
-           app.publishFloat(K_PERCENT, lastLevel.percent, true, 1) &&
-           app.publishFloat(K_VOLUME, lastLevel.volumeM3, true, 2);
-  }
+  if (lastBlock.ok()) return app.publishFloat(K_DISTANCE, lastGood.distanceCm, true, 1) && pubLevel();
   if (failCounter.failed()) {
     return app.publishNone(K_DISTANCE) && app.publishNone(K_LEVEL) &&
            app.publishNone(K_PERCENT) && app.publishNone(K_VOLUME);
@@ -197,8 +239,15 @@ void publishStep() {
   if (pubMeasurements()) publishPending = false;
 }
 
+bool pubConfig() {
+  return app.publishInt(K_CFG_BOTTOM, settings.get((uint8_t)sBottom)) &&
+         app.publishInt(K_CFG_FULL, settings.get((uint8_t)sFull)) &&
+         app.publishInt(K_CFG_CAPACITY, settings.get((uint8_t)sCapacity)) &&
+         app.publishInt(K_CFG_INTERVAL, settings.get((uint8_t)sInterval));
+}
+
 bool syncStates() {
-  bool ok = pubMeasurements();
+  bool ok = pubConfig() && pubMeasurements();
   if (ok) publishPending = false;
   return ok;
 }
@@ -206,6 +255,15 @@ bool syncStates() {
 // =====================================================
 // DISCOVERY (homeassistant/<typ>/szambo/<klucz>/config; diagnostyke biblioteki CcApp publikuje po tych encjach)
 // =====================================================
+// Ustawienie (#90): number w kategorii config, pole do wpisania, liczby calkowite.
+CcHaEntity configNumber(const char* key, const char* name, const char* deviceClass, const char* unit, const char* icon,
+                        int32_t minV, int32_t maxV) {
+  CcHaEntity e = CcHaDiscovery::entity("number", key, name, true);
+  e.entityCategory = "config"; e.mode = "box"; e.deviceClass = deviceClass; e.unit = unit; e.icon = icon;
+  e.hasRange = true; e.minValue = (float)minV; e.maxValue = (float)maxV; e.step = 1;
+  return e;
+}
+
 bool publishDiscovery() {
   bool ok = true;
   CcHaEntity e;
@@ -221,23 +279,59 @@ bool publishDiscovery() {
   e = CcHaDiscovery::measurement(K_VOLUME, "Objętość ścieków", "volume_storage", "m³", 2);
   e.icon = "mdi:storage-tank-outline";
   ok &= app.publishEntity(e);
+  ok &= app.publishEntity(configNumber(K_CFG_BOTTOM, "Odległość czujnika od dna", "distance", "cm", "mdi:arrow-collapse-down",
+                                       CFG_BOTTOM_MIN_CM, CFG_BOTTOM_MAX_CM));
+  ok &= app.publishEntity(configNumber(K_CFG_FULL, "Poziom cieczy przy 100 %", "distance", "cm", "mdi:arrow-collapse-up",
+                                       CFG_FULL_MIN_CM, CFG_FULL_MAX_CM));
+  ok &= app.publishEntity(configNumber(K_CFG_CAPACITY, "Pojemność przy 100 %", "volume_storage", "L", "mdi:storage-tank",
+                                       CFG_CAPACITY_MIN_L, CFG_CAPACITY_MAX_L));
+  ok &= app.publishEntity(configNumber(K_CFG_INTERVAL, "Interwał pomiaru", "duration", "min", "mdi:timer-outline",
+                                       CFG_INTERVAL_MIN_MIN, CFG_INTERVAL_MAX_MIN));
   return ok;
 }
 
-// Encje diagnostyczne szkicu (biblioteczne dodaje CcApp).
+// Encje diagnostyczne szkicu (biblioteczne dodaje CcApp). Liczby probek i kolejnych bledow tylko w konsoli (pomiar) i logu (#90).
 void setupDiagnostics() {
   CcEntry e;
   e = CcEntry(); e.key = "stan_pomiaru"; e.name = "Stan pomiaru"; e.icon = "mdi:check-network-outline";
   e.value = [](char* o, size_t s) { snprintf(o, s, "%s", szStatusText(lastBlock.status)); };
   diag.add(e);
-  e = CcEntry(); e.key = "probki_pomiaru"; e.name = "Poprawne próbki pomiaru"; e.icon = "mdi:counter";
-  e.stateClass = "measurement";
-  e.value = [](char* o, size_t s) { snprintf(o, s, "%u", (unsigned)lastBlock.good); };
-  diag.add(e);
-  e = CcEntry(); e.key = "bledy_pomiaru"; e.name = "Kolejne błędne pomiary"; e.icon = "mdi:alert-circle-outline";
-  e.stateClass = "measurement";
-  e.value = [](char* o, size_t s) { snprintf(o, s, "%u", (unsigned)failCounter.consecutive); };
-  diag.add(e);
+}
+
+// =====================================================
+// POLECENIA: ustawienia z HA (#90)
+// =====================================================
+// Zla wartosc (zakres albo uklad pol) jest odrzucana; stan publikujemy zawsze, wiec pole w HA wraca do obecnej.
+void executeNumber(uint8_t index, float value) {
+  int s = -1;
+  const char* key = nullptr;
+  if ((int)index == cmdBottom) { s = sBottom; key = K_CFG_BOTTOM; }
+  else if ((int)index == cmdFull) { s = sFull; key = K_CFG_FULL; }
+  else if ((int)index == cmdCapacity) { s = sCapacity; key = K_CFG_CAPACITY; }
+  else if ((int)index == cmdInterval) { s = sInterval; key = K_CFG_INTERVAL; }
+  if (s < 0) return;
+
+  long v = (value > -1e6f && value < 1e6f) ? lroundf(value) : -1;   // lroundf poza zakresem long = UB; -1 = poza kazdym zakresem
+  int32_t bottom = (s == sBottom) ? (int32_t)v : settings.get((uint8_t)sBottom);
+  int32_t full = (s == sFull) ? (int32_t)v : settings.get((uint8_t)sFull);
+  bool geometry = (s == sBottom || s == sFull || s == sCapacity);
+  bool changed = (int32_t)v != settings.get((uint8_t)s);
+  if (!settings.inRange((uint8_t)s, (int32_t)v)) {
+    CC_LOG("[USTAWIENIA] %s: odrzucono %.2f (poza zakresem)\n", key, (double)value);
+  } else if (!szGeometryValid(bottom, full, DIST_MIN_CM)) {
+    CC_LOG("[USTAWIENIA] %s: odrzucono %ld (glowica %ld cm nad poziomem 100 %%, min. %ld cm)\n", key, v,
+           (long)(bottom - full), (long)DIST_MIN_CM);
+  } else if (changed && settings.set((uint8_t)s, (int32_t)v, millis())) {
+    CC_LOG("[USTAWIENIA] %s = %ld\n", key, v);
+    if (geometry) {
+      applyGeometry();
+      if (haveGood) lastLevel = szLevelFromDistance(lastGood.distanceCm, tank);
+      if (lastBlock.ok() && mqtt.ready()) pubLevel();   // przeliczony wynik ostatniego dobrego bloku; inaczej nic
+    } else if (lastBlock.ok() && !blockActive) {
+      nextBlockAt = szNextBlockAt(lastBlockAt, measureIntervalMs(), millis());
+    }
+  }
+  app.publishInt(key, settings.get((uint8_t)s));
 }
 
 // =====================================================
@@ -296,6 +390,23 @@ void logDiagnostics() {
 // =====================================================
 // SETUP / LOOP
 // =====================================================
+// Ustawienia z NVS (#90). Uklad pol sprawdzamy tez po odczycie (uszkodzony zapis): wtedy geometria domyslna.
+void loadSettings() {
+  settings.begin("szambo", CFG_COMMIT_DELAY_MS);
+  sBottom = settings.add("dno_cm", CFG_BOTTOM_DEFAULT_CM, CFG_BOTTOM_MIN_CM, CFG_BOTTOM_MAX_CM);
+  sFull = settings.add("pelny_cm", CFG_FULL_DEFAULT_CM, CFG_FULL_MIN_CM, CFG_FULL_MAX_CM);
+  sCapacity = settings.add("pojemnosc_l", CFG_CAPACITY_DEFAULT_L, CFG_CAPACITY_MIN_L, CFG_CAPACITY_MAX_L);
+  sInterval = settings.add("interwal_min", CFG_INTERVAL_DEFAULT_MIN, CFG_INTERVAL_MIN_MIN, CFG_INTERVAL_MAX_MIN);
+  settings.load();
+  if (!szGeometryValid(settings.get((uint8_t)sBottom), settings.get((uint8_t)sFull), DIST_MIN_CM)) {
+    CC_LOG("[USTAWIENIA] Zly uklad geometrii w NVS (dno %ld, 100 %% %ld cm); domyslne.\n",
+           (long)settings.get((uint8_t)sBottom), (long)settings.get((uint8_t)sFull));
+    settings.set((uint8_t)sBottom, CFG_BOTTOM_DEFAULT_CM, millis());
+    settings.set((uint8_t)sFull, CFG_FULL_DEFAULT_CM, millis());
+  }
+  applyGeometry();
+}
+
 void setup() {
   // Stan bezpieczny: Trig w stanie niskim, Echo jako wejscie (sterownik nie ma wyjsc wykonawczych).
   pinMode(PIN_TRIG, OUTPUT);
@@ -307,13 +418,9 @@ void setup() {
   CC_LOG("\n========================================\n ESP32 SZAMBO CONTROLLER %s (ControllerCore %s)\n========================================\n",
          FW_VERSION, CC_VERSION);
 
-  filterParams.minCm = DIST_MIN_CM;
-  filterParams.maxCm = DIST_MAX_CM;
+  filterParams.minCm = (float)DIST_MIN_CM;
   filterParams.spreadCm = SPREAD_CM;
   filterParams.minGood = MIN_GOOD_SAMPLES;
-  tank.sensorToFullCm = SENSOR_TO_FULL_CM;
-  tank.heightCm = TANK_HEIGHT_CM;
-  tank.capacityM3 = TANK_CAPACITY_M3;
   failCounter.limit = FAIL_BLOCKS_LIMIT;
 
   CcAppConfig cfg;
@@ -329,15 +436,21 @@ void setup() {
   cfg.mqtt.clientId = MQTT_CLIENT_ID;
 
   app.beginBoot(cfg);   // licznik startow (log z powodem resetu) i watchdog
-  CC_LOG("[START] Zbiornik: glowica %.0f cm nad maksimum, wysokosc %.0f cm, %.1f m3. Pierwszy pomiar za %lu s.\n",
-         (double)SENSOR_TO_FULL_CM, (double)TANK_HEIGHT_CM, (double)TANK_CAPACITY_M3,
-         (unsigned long)(FIRST_BLOCK_DELAY_MS / 1000UL));
+  loadSettings();
+  CC_LOG("[START] Zbiornik: dno %ld cm od glowicy, 100 %% = %ld cm, %ld L, pomiar co %ld min. Pierwszy pomiar za %lu s.\n",
+         (long)settings.get((uint8_t)sBottom), (long)settings.get((uint8_t)sFull), (long)settings.get((uint8_t)sCapacity),
+         (long)settings.get((uint8_t)sInterval), (unsigned long)(FIRST_BLOCK_DELAY_MS / 1000UL));
   nextBlockAt = millis() + FIRST_BLOCK_DELAY_MS;
 
   // Moduly ControllerCore: Wi-Fi, OTA, self-diagnostyka, diagnostyka, discovery, sesja MQTT, konsola.
   app.begin(cfg);
   flagSensorFail = selfDiag.addAppFlag("SENSOR_FAIL");
   setupDiagnostics();
+  cmdBottom = app.addCommand(K_CFG_BOTTOM, CcCmdKind::Number);       // szambo/odleglosc_dna/set (liczba)
+  cmdFull = app.addCommand(K_CFG_FULL, CcCmdKind::Number);           // szambo/poziom_100/set
+  cmdCapacity = app.addCommand(K_CFG_CAPACITY, CcCmdKind::Number);   // szambo/pojemnosc/set
+  cmdInterval = app.addCommand(K_CFG_INTERVAL, CcCmdKind::Number);   // szambo/interwal_pomiaru/set
+  mqtt.onExecuteNumber(executeNumber);
   mqtt.onSync(syncStates);
   app.onDiscovery(publishDiscovery);
   app.onDiagnosticsLog(logDiagnostics);
@@ -348,6 +461,7 @@ void setup() {
 
 void loop() {
   app.loopBegin();   // self-diag, Wi-Fi, OTA, sesja MQTT, konsola
+  settings.loop(millis());   // zapis zmienionych ustawien do NVS po CFG_COMMIT_DELAY_MS
   measureStep();     // millis() biezace: "zmierz" z konsoli ustawia nextBlockAt w loopBegin()
   publishStep();
   app.loopEnd();     // diagnostyka co 5 min, RSSI, pomiar petli, "Problem sterownika", watchdog

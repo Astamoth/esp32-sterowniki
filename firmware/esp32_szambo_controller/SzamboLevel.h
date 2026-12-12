@@ -2,7 +2,8 @@
 // Logika pomiaru poziomu szamba (bez zaleznosci od Arduino; testy na komputerze: tests/szambo_level).
 //  - przeliczenie czasu echa na odleglosc,
 //  - filtr bloku probek: odrzucenie brakow echa i wartosci poza zakresem, mediana, srednia z probek w pasie wokol mediany,
-//  - przeliczenie odleglosci na poziom, napelnienie i objetosc (zbiornik o stalym przekroju).
+//  - przeliczenie odleglosci na poziom, napelnienie i objetosc (zbiornik o stalym przekroju),
+//  - walidacja ukladu pol geometrii i harmonogram po zmianie interwalu (ustawienia z HA, #90).
 #include <stdint.h>
 #include <stddef.h>
 
@@ -91,11 +92,12 @@ inline SzBlockResult szFilterBlock(const float* samples, size_t n, const SzFilte
   return r;
 }
 
-// Geometria zbiornika (stala na gorze szkicu). Zbiornik o stalym przekroju: objetosc proporcjonalna do poziomu.
+// Geometria zbiornika (ustawienia z HA, #90). Zbiornik o stalym przekroju: objetosc proporcjonalna do poziomu.
+// Model taki sam jak encje konfiguracji: odleglosc glowicy od dna i poziom cieczy przy 100 % (oba od dna).
 struct SzTank {
-  float sensorToFullCm = 25.0f;   // glowica czujnika -> maksymalny poziom cieczy
-  float heightCm = 120.0f;        // maksymalny poziom cieczy -> dno (uzyteczna wysokosc cieczy)
-  float capacityM3 = 10.0f;       // pojemnosc przy maksymalnym poziomie
+  float bottomCm = 145.0f;       // glowica czujnika -> dno
+  float fullCm = 120.0f;         // poziom cieczy przy 100 % (nad dnem)
+  float capacityL = 10000.0f;    // pojemnosc przy 100 %
 };
 
 struct SzLevel {
@@ -106,13 +108,26 @@ struct SzLevel {
 
 inline SzLevel szLevelFromDistance(float distanceCm, const SzTank& t) {
   SzLevel l;
-  float level = t.sensorToFullCm + t.heightCm - distanceCm;
+  float level = t.bottomCm - distanceCm;
   if (level < 0) level = 0;
   l.levelCm = level;
-  float frac = t.heightCm > 0 ? level / t.heightCm : 0;
+  float frac = t.fullCm > 0 ? level / t.fullCm : 0;
   l.percent = frac * 100.0f;
-  l.volumeM3 = frac * t.capacityM3;
+  l.volumeM3 = frac * t.capacityL / 1000.0f;
   return l;
+}
+
+// Uklad pol geometrii (#90): przy 100 % glowica musi byc co najmniej deadZoneCm nad ciecza (martwa strefa czujnika;
+// filtr przyjmuje odczyt rowny granicy, dlatego warunek wlacznie). Zakresy pojedynczych pol sprawdza CcSettings.
+inline bool szGeometryValid(int32_t bottomCm, int32_t fullCm, int32_t deadZoneCm) {
+  return fullCm > 0 && bottomCm - fullCm >= deadZoneCm;
+}
+
+// Start nastepnego bloku po zmianie interwalu (#90), gdy ostatni blok byl dobry: koniec tego bloku + nowy interwal;
+// jesli ten czas juz minal, od razu. Arytmetyka bez znaku: odporna na przepelnienie millis().
+inline uint32_t szNextBlockAt(uint32_t lastBlockAt, uint32_t intervalMs, uint32_t now) {
+  if (now - lastBlockAt >= intervalMs) return now;
+  return lastBlockAt + intervalMs;
 }
 
 // Licznik kolejnych blednych blokow i flaga awarii czujnika (z progiem).
