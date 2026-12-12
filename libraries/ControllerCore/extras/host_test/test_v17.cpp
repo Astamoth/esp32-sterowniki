@@ -211,6 +211,38 @@ int main() {
     CHECK(sf.writeCount() == 1 && Preferences::db["co/on_temp"] == 320 && t - okAt <= 11000);
   }
 
+  printf("[test] CcSettings: log zapisu do NVS po opoznieniu, jedna linia na zapis (#71)\n");
+  {
+    auto count = [](const std::string& s, const char* what) {
+      int n = 0; for (size_t p = s.find(what); p != std::string::npos; p = s.find(what, p + 1)) n++; return n;
+    };
+    Preferences::reset();
+    CcSettings sl; sl.begin("co", 10000);
+    int kl = sl.add("on_temp", 300, 200, 400);
+    sl.load();
+    Serial.captured.clear(); Serial.capture = true;
+    uint32_t t = 1000;
+    for (int v = 201; v <= 205; v++) { sl.set((uint8_t)kl, v, t + 3); t += 1300; sl.loop(t); }   // kroki suwaka co 1,3 s
+    CHECK(count(Serial.captured, "[SETTINGS] Saved") == 0);
+    uint32_t lastSet = t - 1300 + 3;
+    while (sl.writeCount() == 0 && t - lastSet <= 60000UL) { t += 100; sl.loop(t); }
+    CHECK(sl.writeCount() == 1 && t - lastSet >= 10000 && t - lastSet <= 10100);
+    CHECK(count(Serial.captured, "[SETTINGS] Saved on_temp=205 (writes: 1)\n") == 1);
+    for (int i = 0; i < 100; i++) { t += 1000; sl.loop(t); }   // bez zmian: bez kolejnych zapisow i linii
+    CHECK(count(Serial.captured, "[SETTINGS] Saved") == 1);
+    // blad zapisu: linia bledu, bez "Saved"; po naprawie zapis i linia "Saved"
+    Serial.captured.clear();
+    Preferences::failWrite = true;
+    sl.set((uint8_t)kl, 210, t);
+    for (int i = 0; i < 35; i++) { t += 1000; sl.loop(t); }   // kilka ponowien: linia bledu raz na serie
+    CHECK(sl.errorCount() >= 3);
+    CHECK(count(Serial.captured, "[SETTINGS] NVS write failed: on_temp") == 1 && count(Serial.captured, "[SETTINGS] Saved") == 0);
+    Preferences::failWrite = false;
+    for (int i = 0; i < 12; i++) { t += 1000; sl.loop(t); }
+    CHECK(count(Serial.captured, "[SETTINGS] Saved on_temp=210 (writes: 2)") == 1);
+    Serial.capture = false; Serial.captured.clear();
+  }
+
   printf("[test] CcApp: watchdog nieaktywny = Problem sterownika z NO_WDT (#74)\n");
   {
     CcSelfDiag sd; sd.begin();

@@ -33,6 +33,10 @@ wystarczy przebudowa z nową biblioteką.
 - #75 (A-2): `CcApp::logDiagnostics()`: wspólna część logu Serial co `diagnosticsIntervalMs` (wersja, uptime, powód resetu, licznik
   startów, heap, Wi-Fi z RSSI i ostatnim rozłączeniem, MQTT z kolejką, self-diag z najdłuższą pętlą). Hook `onDiagnosticsLog` dopisuje
   tylko linie szkicu. Zmiana formatu logu Serial (tematy MQTT bez zmian).
+- #71 (log, test na sprzęcie): `CcSettings::commit()` loguje każdy zapis do NVS: `[SETTINGS] Saved <klucz>=<wartość> (writes: N)`,
+  a przy błędzie `[SETTINGS] NVS open failed; save postponed.` albo `[SETTINGS] NVS write failed: <klucz>` (raz na serię błędów,
+  bez powtarzania przy każdym ponowieniu). Moment zapisu (ok. opóźnienia po ostatniej zmianie) widać w logu Serial. Dotyczy CO
+  (`on_temp`) i szamba (konfiguracja zbiornika). Tylko log: API, moment zapisu i sterowanie bez zmian.
 - #82 (R-2, z przeglądu wydania): `CcDs18b20::stale(i)`: ostatni odczyt błędny, ale wartość jeszcze ważna (przed `failLimit`). Jedno
   źródło reguły #78 (N-9) „przy błędzie odczytu nie publikujemy”, wcześniej kopia w szkicach basenu i CO. API rozszerzone.
 - #82 (R-1, z przeglądu wydania): `CcTime.h` (dołączany przez `ControllerCore.h`): `ccAgeMs`, `ccElapsed`, `ccHoldAge` i

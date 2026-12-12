@@ -67,16 +67,23 @@ bool CcSettings::dirty() const {
 
 bool CcSettings::commit(uint32_t now) {
   Preferences prefs;
-  if (!prefs.begin(_ns, false)) { _errors++; _failed = true; _lastFail = now; return false; }
+  if (!prefs.begin(_ns, false)) {
+    if (!_failed) CC_LOG("[SETTINGS] NVS open failed; save postponed.\n");   // log raz na serie bledow; ponowienie w loop()
+    _errors++; _failed = true; _lastFail = now; return false;
+  }
   bool ok = true;
   for (uint8_t i = 0; i < _count; i++) {
     Item& it = _items[i];
     if (!it.dirty) continue;
     if (it.value == it.stored) { it.dirty = false; continue; }   // wrocilo do zapisanej: bez zapisu
-    if (prefs.putInt(it.key, it.value) == 0) { ok = false; _errors++; continue; }
+    if (prefs.putInt(it.key, it.value) == 0) {
+      if (!_failed) CC_LOG("[SETTINGS] NVS write failed: %s\n", it.key);   // log raz na serie bledow
+      ok = false; _errors++; continue;
+    }
     it.stored = it.value;
     it.dirty = false;
     _writes++;
+    CC_LOG("[SETTINGS] Saved %s=%ld (writes: %lu)\n", it.key, (long)it.value, (unsigned long)_writes);   // #71: moment zapisu widoczny w logu
   }
   prefs.end();
   _failed = !ok;
