@@ -1,7 +1,8 @@
 // Scenariusz awarii czujnika szamba na komputerze (atrapy): dobry pomiar -> odlaczony czujnik (brak echa) ->
 // po FAIL_BLOCKS_LIMIT blednych blokach flaga SENSOR_FAIL ("Problem sterownika") i puste stany pomiarow ->
 // czujnik wraca, "zmierz" z konsoli -> wynik i koniec problemu. Pojedynczy blad nie publikuje starego wyniku.
-// Konfiguracja z HA (#90): zla wartosc, zly uklad pol, przeliczenie od razu, zapis do NVS po 10 s, interwal, restart.
+// Konfiguracja z HA (#90): zla wartosc, zly uklad pol, przeliczenie od razu, zapis do NVS po 10 s, interwal, restart,
+// zmiana ustawien w czasie awarii czujnika.
 #include "sh_common.h"
 #include <Preferences.h>
 #include <string>
@@ -91,12 +92,21 @@ int main() {
     runMs(200);
   };
 
-  // wartosc spoza zakresu i nieliczbowa: odrzucone, pole wraca do obecnej
+  // wartosc spoza zakresu: odrzucona, stan publikowany ponownie (pole w HA wraca do obecnej)
   mark = g_mqttLog.size();
   set("odleglosc_dna", "500");
   CHECK(countPub("szambo/odleglosc_dna", "145", mark) == 1, "dno 500: pole nie cofniete");
-  set("interwal_pomiaru", "10"); set("interwal_pomiaru", "nan"); set("pojemnosc", "2,5"); set("pojemnosc", "1e30");
-  CHECK(last("szambo/interwal_pomiaru") == "60" && last("szambo/pojemnosc") == "10000", "bledna wartosc przyjeta");
+  set("interwal_pomiaru", "10"); set("pojemnosc", "1e30");
+  CHECK(countPub("szambo/interwal_pomiaru", "60", mark) == 1 && countPub("szambo/pojemnosc", "10000", mark) == 1,
+        "wartosc poza zakresem przyjeta albo pole nie cofniete");
+  // wartosc nieliczbowa: odrzucona juz przy parsowaniu (licznik odrzuconych polecen), bez publikacji i bez zmiany
+  mark = g_mqttLog.size();
+  uint32_t dropped = app.mqtt.droppedCount();
+  set("interwal_pomiaru", "nan"); set("pojemnosc", "2,5");
+  CHECK(app.mqtt.droppedCount() == dropped + 2, "wartosc nieliczbowa nie odrzucona przy parsowaniu");
+  CHECK(countTopic("szambo/interwal_pomiaru", mark) == 0 && countTopic("szambo/pojemnosc", mark) == 0,
+        "wartosc nieliczbowa: publikacja stanu");
+  CHECK(last("szambo/interwal_pomiaru") == "60" && last("szambo/pojemnosc") == "10000", "wartosc nieliczbowa przyjeta");
 
   // zly uklad pol: glowica mniej niz 20 cm nad poziomem 100 % -> odrzucone, obie wartosci bez zmian
   mark = g_mqttLog.size();
@@ -153,6 +163,30 @@ int main() {
   setup();
   runMs(20000);
   CHECK(last("szambo/odleglosc_dna") == "145" && last("szambo/poziom_100") == "120", "zly uklad z NVS nie zastapiony domyslnym");
+
+  // zmiana ustawien w czasie awarii czujnika (przeglad #90, S-3): bez publikacji starej wartosci jako swiezej,
+  // interwal nie zmienia ponowien po bledzie (10 min), po powrocie czujnika wynik z nowa geometria
+  g_szNoEcho = true;
+  p = "zmierz";
+  app.client.cb((char*)t.c_str(), (byte*)p.c_str(), (unsigned)p.size());
+  runMs(65UL * 60UL * 1000UL);
+  CHECK(last("szambo/diagnostics/problem_reason").find("SENSOR_FAIL") != std::string::npos, "awaria: brak SENSOR_FAIL");
+  CHECK(last("szambo/napelnienie") == "None", "awaria: napelnienie nie None");
+  mark = g_mqttLog.size();
+  set("poziom_100", "110");
+  CHECK(last("szambo/poziom_100") == "110", "awaria: poziom_100 nie przyjety");
+  CHECK(countTopic("szambo/napelnienie", mark) == 0 && countTopic("szambo/poziom", mark) == 0 &&
+        countTopic("szambo/objetosc", mark) == 0, "awaria: zmiana geometrii opublikowala stary wynik");
+  set("interwal_pomiaru", "60");
+  mark = g_mqttLog.size();
+  runMs(11UL * 60UL * 1000UL);
+  CHECK(countPub("szambo/napelnienie", "None", mark) == 1, "awaria: ponowienie nie po 10 min po zmianie interwalu");
+  g_szNoEcho = false;
+  mark = g_mqttLog.size();
+  runMs(11UL * 60UL * 1000UL);
+  CHECK(countTopic("szambo/napelnienie", mark) == 1 && last("szambo/napelnienie").rfind("54.", 0) == 0,
+        "po powrocie czujnika brak wyniku z nowa geometria (60/110 cm = ok. 54,5 %)");
+  CHECK(last("szambo/diagnostics/problem_reason").find("SENSOR_FAIL") == std::string::npos, "SENSOR_FAIL po powrocie");
 
   if (fails) return 1;
   printf("scenariusz awarii czujnika szamba OK\n");

@@ -1,6 +1,7 @@
 // =====================================================
 // ESP32 SZAMBO CONTROLLER 1.0R  (pomiar poziomu szamba, #68)
 // =====================================================
+// 1.0R (#90): konfiguracja zbiornika i interwalu pomiaru z HA, bez encji diagnostycznych probek i bledow.
 // Plytka: ESP-WROOM-32 (Arduino IDE: "ESP32 Dev Module", Arduino-ESP32 3.x). Biblioteki: ControllerCore 1.7.0, PubSubClient.
 // Wymaga biblioteki CcSecrets (wspolny plik z haslami: Dokumenty/Arduino/libraries/CcSecrets/src/CcSecrets.h).
 //
@@ -143,7 +144,7 @@ uint32_t blockCounter = 0;
 // =====================================================
 uint32_t measureIntervalMs() { return (uint32_t)settings.get((uint8_t)sInterval) * 60000UL; }
 
-// Geometria z ustawien -> przeliczenie i granica filtra (nowa granica dziala od nastepnego bloku).
+// Geometria z ustawien -> przeliczenie i granica filtra (od razu, takze dla bloku w toku: filtr liczy sie na koncu bloku).
 void applyGeometry() {
   tank.bottomCm = (float)settings.get((uint8_t)sBottom);
   tank.fullCm = (float)settings.get((uint8_t)sFull);
@@ -302,6 +303,7 @@ void setupDiagnostics() {
 // POLECENIA: ustawienia z HA (#90)
 // =====================================================
 // Zla wartosc (zakres albo uklad pol) jest odrzucana; stan publikujemy zawsze, wiec pole w HA wraca do obecnej.
+// Wartosc nieliczbowa odrzuca juz CcMqttSession (licznik odrzuconych polecen), bez wywolania tej funkcji i bez publikacji.
 void executeNumber(uint8_t index, float value) {
   int s = -1;
   const char* key = nullptr;
