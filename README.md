@@ -1,22 +1,43 @@
 # esp32-sterowniki
 
-Rodzina sterowników ESP32 do domu i ogrodu, zintegrowanych z **Home Assistant** przez **MQTT** i zbudowanych na wspólnej
-bibliotece niezawodności **ControllerCore**. Projekt prowadzę jednoosobowo: wymagania, decyzje, przegląd zmian, testy na
-sprzęcie i wydania są moje, a kod powstaje we współpracy z AI (Claude).
+Rodzina całodobowych sterowników ESP32 do domu i ogrodu, zintegrowanych z **Home Assistant** przez **MQTT**
+i zbudowanych na wspólnej bibliotece niezawodności **ControllerCore**. Projekt prowadzę jednoosobowo: wymagania, decyzje,
+przegląd zmian, testy na sprzęcie i wydania są moje, a kod powstaje we współpracy z AI (Claude).
 
 > **EN:** A family of ESP32 controllers (garden irrigation, pool with solar collector, central-heating pump, septic tank
 > level) integrated with Home Assistant over MQTT and built on a shared reliability library. I own the requirements,
 > design decisions, code review, hardware testing and releases; the code is written together with AI (Claude).
 > Documentation is in Polish.
 
-## Co robią sterowniki
+## Sterownik basenu i kolektora słonecznego
+
+Najbardziej rozbudowany sterownik w rodzinie (ESP32-WROOM-32U), rozwijany przez kolejne wydania (historia
+w tagach `pool-*`). Steruje pompą basenu i pompą obiegową kolektora słonecznego.
+
+- **Automatyka pompy obiegowej w sterowniku:** start od nasłonecznienia mierzonego panelem PV (INA219), po przepłukaniu
+  dalsza praca zależna od różnicy temperatur za i przed kolektorem, tryby auto / ręcznie ON / ręcznie OFF. Działa bez
+  Wi-Fi, MQTT i Home Assistant. Logika jest wydzielona i testowana na komputerze.
+- **Blokady ochronne:** po nieudanym starcie (brak zysku temperatury) blokada ponownego startu 10, 20 i 40 min; bez
+  odczytu PV pompa nie startuje, a przy awarii czujnika temperatury pracująca pompa zależy tylko od nasłonecznienia.
+- **Zachowanie po resecie:** po włączeniu zasilania pompy wyłączone; po awaryjnym restarcie (watchdog, brownout, OTA)
+  powrót do ostatniego stanu, a po 3 awaryjnych restartach bez 10 min stabilnej pracy pompy wyłączone.
+- **Czujniki z wykrywaniem awarii:** DS18B20, AHT20, BMP280 i INA219; awaria czujnika to flaga „Problem sterownika”.
+  Przy błędzie odczytu stara wartość nie jest publikowana jako świeża, a od 3. błędu Home Assistant pokazuje brak wartości.
+
+## ControllerCore
+
+Wspólna biblioteka wszystkich sterowników ([CHANGELOG](libraries/ControllerCore/CHANGELOG.md)): watchdog, nieblokujące
+łączenie z Wi-Fi i brokerem, OTA z hasłem, sesja MQTT ze wspólnym schematem tematów, automatyczne wykrywanie encji
+w Home Assistant, autodiagnostyka, ustawienia w pamięci NVS i konsola poleceń przez port szeregowy i MQTT. Szkic ustawia
+tylko to, czym różni się od reszty.
+
+## Pozostałe sterowniki
 
 | Sterownik | Zadanie | Najważniejsze cechy |
 |---|---|---|
-| **Nawadnianie** (ESP32-WROOM-32U) | 10 zaworów 24 V AC | blokada break-before-make, limit pracy zaworu 30 min, awaryjne zamknięcie po 5 min bez łączności, po resecie wszystkie zawory zamknięte |
-| **Basen i kolektor słoneczny** (ESP32-WROOM-32U) | pompy basenu i kolektora | automatyka pompy obiegowej od nasłonecznienia (panel PV + INA219) i różnicy temperatur na kolektorze, tryby auto / ręczny, po awaryjnym restarcie powrót do ostatniego stanu pomp |
-| **Pompa CO** (nanoESP32-C6, ekran) | pompa obiegowa kuchni kaflowej z płaszczem wodnym | autonomiczna logika z priorytetami (awaria czujnika = pompa pracuje), ochrona pompy przed zakleszczeniem, ekran z odczytami pobieranymi przez MQTT ze sterownika basenu |
-| **Poziom szamba** | pomiar poziomu | filtrowanie odczytów i alarm awarii pomiaru, wymiary zbiornika i interwał pomiaru ustawiane w Home Assistant |
+| **Nawadnianie** (ESP32-WROOM-32U) | 10 zaworów 24 V AC | blokada break-before-make, limit pracy zaworu 30 min, awaryjne zamknięcie po 5 min bez łączności, po resecie zawory zamknięte |
+| **Pompa CO** (nanoESP32-C6, ekran) | pompa obiegowa kuchni kaflowej z płaszczem wodnym | autonomiczna logika z priorytetami (awaria czujnika = pompa pracuje), ochrona przed zakleszczeniem, ekran z odczytami ze sterownika basenu |
+| **Poziom szamba** (ESP-WROOM-32) | pomiar poziomu czujnikiem ultradźwiękowym | filtrowanie odczytów, alarm awarii pomiaru, wymiary zbiornika i interwał ustawiane w Home Assistant ([montaż](docs/szambo.md)) |
 
 <p align="center"><img src="docs/img/sterownik-montaz.jpg" width="560" alt="Sterownik nawadniania (10 sekcji) w trakcie montażu: moduł 8 przekaźników, przed dołożeniem dwóch kolejnych kanałów"><br><em>Sterownik nawadniania (10 sekcji) w trakcie montażu: moduł 8 przekaźników, przed dołożeniem dwóch kolejnych kanałów</em></p>
 
@@ -68,7 +89,7 @@ oraz odbiera polecenia, a Home Assistant sam wykrywa jego encje. Źródło schem
 | `firmware/esp32_szambo_controller/` | pomiar poziomu szamba (ESP-WROOM-32, czujnik ultradźwiękowy RCWL-1655) | 1.0R |
 | `templates/CcSecrets/` | **szablon** pliku z hasłami (puste pola) | 1.0.0 |
 | `tests/`, `tests_hw/` | testy logiki na komputerze i szkice testowe na sprzęt | |
-| `docs/` | BACKLOG, specyfikacja CO, schematy, automatyzacja HA, migracja na schemat Core 1.6 | |
+| `docs/` | BACKLOG, specyfikacja CO, montaż szamba, schematy, automatyzacja HA, migracja na schemat Core 1.6 | |
 | `tools/` | skrypt budujący paczki ZIP | |
 
 Numer wersji sterownika jest w pliku `.ino` (`FW_VERSION`), a nie w nazwie pliku: jeden aktualny szkic na sterownik,
@@ -76,20 +97,7 @@ historia w Git (tagi i commity), nie w kopiach plików.
 
 ## Sterownik szamba: montaż i konfiguracja
 
-- **Montaż:** głowica czujnika we włazie, ok. **30 cm nad poziomem 100 %** (minimum 20 cm, martwa strefa RCWL-1655). Przy
-  montażu sprawdź surowe odczyty w konsoli (`zmierz`, potem `surowe`), czy echo od ścian włazu nie skraca odległości.
-- **Konfiguracja w HA** (encje w sekcji „Konfiguracja” urządzenia, zapis w pamięci sterownika 10 s po ostatniej zmianie,
-  #90): „Odległość czujnika od dna” (cm), „Poziom cieczy przy 100 %” (cm nad dnem), „Pojemność przy 100 %” (L),
-  „Interwał pomiaru” (15–120 min, domyślnie 60). Po zmianie geometrii napełnienie i objętość przeliczają się od razu
-  z ostatniego dobrego pomiaru.
-- **Walidacja:** głowica musi być co najmniej 20 cm nad poziomem 100 % (odległość od dna − poziom 100 % ≥ 20). Zła wartość
-  jest odrzucana, a pole w HA wraca do obecnej. Przy zmianie obu wymiarów najpierw wpisz ten, który zwiększa zapas
-  (np. przy głębszym montażu najpierw odległość od dna).
-- **Interwał a automatyzacje:** wyzwalacze w HA oparte na czasie trwania stanu (np. SMS o wywóz, #79: „powyżej progu przez
-  1 h 30 min”) zakładają pomiar co 60 min. Przy innym interwale dopasuj czas trwania (ok. 1,5 × interwał), żeby wymagał
-  dwóch kolejnych pomiarów.
-- Diagnostyka pomiaru w HA: „Stan pomiaru” i „Problem sterownika” (`SENSOR_FAIL`). Liczby próbek i kolejnych błędów są
-  w konsoli (`pomiar`) i w logu.
+Montaż czujnika, konfiguracja zbiornika i interwału pomiaru z Home Assistant: [`docs/szambo.md`](docs/szambo.md).
 
 ## Hasła (CcSecrets) – nigdy w repozytorium
 
