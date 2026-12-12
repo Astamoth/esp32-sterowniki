@@ -25,7 +25,7 @@ g++ $FLAGS test_v15.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_v15
 echo "== test_v16 (nowosci 1.6.0: wspolny schemat, helpery publikacji, konsola, CcApp) =="
 g++ $FLAGS test_v16.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_v16
 /tmp/cc_test_v16
-echo "== test_v17 (nowosci 1.7.0: zerowanie licznika startow z konsoli) =="
+echo "== test_v17 (nowosci 1.7.0: zerowanie licznika startow z konsoli, uplyw czasu w CcSettings/CcCounter/CcRemoteValue) =="
 g++ $FLAGS test_v17.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_v17
 /tmp/cc_test_v17
 echo "== test_golden (regresja: slad sesji i self-diag kontra golden_trace.txt) =="
