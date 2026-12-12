@@ -44,7 +44,7 @@ Kolejność reguł (pierwsza spełniona wygrywa), z podanym powodem pracy:
 | Sterowanie | Manualne włączenie pompy (manual override) | `switch` (ON = pompa wymuszona, OFF = Auto) |
 | Konfiguracja | Temperatura załączania pompy | `number` (zakres 20–40 °C, **krok 0,1 °C zatwierdzony**; wartość przechowywana jako liczba całkowita w dziesiątych częściach stopnia; zapis do NVS z opóźnieniem po ostatniej zmianie) |
 | Diagnostyka | 14 encji standardowych | jak w nawadnianiu (uptime, heap, Wi-Fi, powód resetu, licznik startów, najdłuższa pętla, problem i opis, reconnect MQTT, odrzucone polecenia, ...) |
-| Diagnostyka | Stan i powód pracy pompy | czujnik tekstowy: `OFF`, `SENSOR_FAIL`, `MANUAL`, `ANTI_SEIZE`, `TEMPERATURE`, `MIN_RUN` |
+| Stan | Stan i powód pracy pompy | `sensor` tekstowy (od #85 zwykły sensor, nie diagnostyka): `OFF`, `SENSOR_FAIL`, `MANUAL`, `ANTI_SEIZE`, `TEMPERATURE`, `MIN_RUN` |
 | Pomiary | Temperatura zasilania | `sensor`, °C (potwierdzone) |
 | Pomiary | Temperatura powrotu | `sensor`, °C (potwierdzone, tylko odczyt) |
 | Pomiary | Różnica temperatur ΔT (zasilanie − powrót) | `sensor`, K (potwierdzone) |
