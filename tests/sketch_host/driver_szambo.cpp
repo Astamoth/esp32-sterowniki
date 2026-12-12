@@ -1,7 +1,9 @@
 // Scenariusz awarii czujnika szamba na komputerze (atrapy): dobry pomiar -> odlaczony czujnik (brak echa) ->
 // po FAIL_BLOCKS_LIMIT blednych blokach flaga SENSOR_FAIL ("Problem sterownika") i puste stany pomiarow ->
 // czujnik wraca, "zmierz" z konsoli -> wynik i koniec problemu. Pojedynczy blad nie publikuje starego wyniku.
+// Konfiguracja z HA (#90): zla wartosc, zly uklad pol, przeliczenie od razu, zapis do NVS po 10 s, interwal, restart.
 #include "sh_common.h"
+#include <Preferences.h>
 #include <string>
 #include <vector>
 #include <cstdio>
@@ -48,7 +50,6 @@ int main() {
   runMs(55UL * 60UL * 1000UL);
   CHECK(last("szambo/diagnostics/problem") == "ON", "brak Problemu sterownika po 6 bledach");
   CHECK(last("szambo/diagnostics/problem_reason").find("SENSOR_FAIL") != std::string::npos, "opis problemu bez SENSOR_FAIL");
-  CHECK(last("szambo/diagnostics/bledy_pomiaru") == "6" || last("szambo/diagnostics/bledy_pomiaru") == "7", "licznik bledow");
   CHECK(countPub("szambo/napelnienie", "None", mark) >= 1 && last("szambo/napelnienie") == "None", "brak pustego stanu napelnienia");
   CHECK(last("szambo/odleglosc") == "None" && last("szambo/objetosc") == "None", "brak pustych stanow pomiarow");
 
@@ -59,7 +60,17 @@ int main() {
   runMs(5000);
   CHECK(last("szambo/napelnienie").rfind("5", 0) == 0, "brak wyniku po powrocie czujnika");
   CHECK(last("szambo/diagnostics/stan_pomiaru") == "OK", "stan pomiaru po powrocie");
-  CHECK(last("szambo/diagnostics/bledy_pomiaru") == "0", "licznik bledow po powrocie");
+  // licznik kolejnych bledow tylko w konsoli (#90: bez encji diagnostycznej)
+  size_t m0 = g_mqttLog.size();
+  p = "pomiar";
+  app.client.cb((char*)t.c_str(), (byte*)p.c_str(), (unsigned)p.size());
+  runMs(100);
+  CHECK(countPub("szambo/konsola/odp", "pomiar: OK", m0) == 1, "konsola: pomiar bez stanu OK");
+  bool zero = false;
+  for (size_t i = m0; i < g_mqttLog.size(); i++) if (g_mqttLog[i].find("bledy 0/6") != std::string::npos) zero = true;
+  CHECK(zero, "konsola: licznik bledow po powrocie nie 0/6");
+  CHECK(countTopic("szambo/diagnostics/bledy_pomiaru", 0) == 0 && countTopic("szambo/diagnostics/probki_pomiaru", 0) == 0,
+        "encje probek i bledow nadal publikowane (#90)");
   CHECK(last("szambo/diagnostics/problem_reason").find("SENSOR_FAIL") == std::string::npos, "SENSOR_FAIL po powrocie");
 
   // surowe probki ostatniego bloku: naglowek + 3 linie po 5 probek (bez retained)
@@ -69,6 +80,79 @@ int main() {
   runMs(100);
   CHECK(countPub("szambo/konsola/odp", "surowe: 15 probek", mark) == 1, "konsola: brak odpowiedzi na surowe");
   CHECK(countTopic("szambo/konsola/odp", mark) == 4, "konsola: surowe = 4 linie");
+
+  // ---------------- KONFIGURACJA Z HA (#90) ----------------
+  // stan poczatkowy: domyslne (dno 145 cm, 100 % = 120 cm, 10000 L, 60 min); atrapa ok. 85 cm -> 60 cm cieczy, 50 %
+  CHECK(last("szambo/odleglosc_dna") == "145" && last("szambo/poziom_100") == "120", "domyslna geometria");
+  CHECK(last("szambo/pojemnosc") == "10000" && last("szambo/interwal_pomiaru") == "60", "domyslna pojemnosc i interwal");
+  auto set = [&](const char* key, const char* val) {
+    std::string topic = std::string("szambo/") + key + "/set", payload = val;
+    app.client.cb((char*)topic.c_str(), (byte*)payload.c_str(), (unsigned)payload.size());
+    runMs(200);
+  };
+
+  // wartosc spoza zakresu i nieliczbowa: odrzucone, pole wraca do obecnej
+  mark = g_mqttLog.size();
+  set("odleglosc_dna", "500");
+  CHECK(countPub("szambo/odleglosc_dna", "145", mark) == 1, "dno 500: pole nie cofniete");
+  set("interwal_pomiaru", "10"); set("interwal_pomiaru", "nan"); set("pojemnosc", "2,5"); set("pojemnosc", "1e30");
+  CHECK(last("szambo/interwal_pomiaru") == "60" && last("szambo/pojemnosc") == "10000", "bledna wartosc przyjeta");
+
+  // zly uklad pol: glowica mniej niz 20 cm nad poziomem 100 % -> odrzucone, obie wartosci bez zmian
+  mark = g_mqttLog.size();
+  set("poziom_100", "130");   // 145 - 130 = 15 cm
+  set("odleglosc_dna", "139");   // 139 - 120 = 19 cm
+  CHECK(countPub("szambo/poziom_100", "120", mark) == 1 && countPub("szambo/odleglosc_dna", "145", mark) == 1,
+        "zly uklad pol przyjety albo pole nie cofniete");
+  CHECK(countTopic("szambo/napelnienie", mark) == 0, "odrzucona geometria opublikowala napelnienie");
+  set("poziom_100", "125");   // dokladnie 20 cm: przyjete
+  CHECK(last("szambo/poziom_100") == "125", "granica martwej strefy (20 cm) odrzucona");
+
+  // poprawna zmiana: przeliczenie od razu z ostatniej dobrej odleglosci, bez ponownej publikacji odleglosci
+  mark = g_mqttLog.size();
+  size_t nvsWrites = (size_t)Preferences::writes;
+  set("poziom_100", "100");   // 60 cm cieczy / 100 cm = 60 %
+  CHECK(last("szambo/poziom_100") == "100", "poziom_100 nie przyjety");
+  CHECK(last("szambo/napelnienie").rfind("6", 0) == 0 && countTopic("szambo/napelnienie", mark) == 1, "brak przeliczenia na 60 %");
+  CHECK(last("szambo/objetosc").rfind("6.", 0) == 0, "objetosc po zmianie 100 %");
+  CHECK(countTopic("szambo/odleglosc", mark) == 0, "odleglosc opublikowana ponownie jako swieza");
+  set("odleglosc_dna", "165");   // 80 cm cieczy -> 80 %
+  CHECK(last("szambo/napelnienie").rfind("8", 0) == 0 && last("szambo/poziom").rfind("8", 0) == 0, "brak przeliczenia po zmianie dna");
+  set("pojemnosc", "5000");      // 80 % z 5000 L = 4 m3
+  CHECK(last("szambo/objetosc").rfind("4.0", 0) == 0, "objetosc po zmianie pojemnosci");
+
+  // zapis do NVS dopiero 10 s po ostatniej zmianie
+  CHECK((size_t)Preferences::writes == nvsWrites, "zapis do NVS przed uplywem 10 s");
+  runMs(11000);
+  CHECK(Preferences::db["szambo/dno_cm"] == 165 && Preferences::db["szambo/pelny_cm"] == 100 &&
+        Preferences::db["szambo/pojemnosc_l"] == 5000, "geometria nie zapisana do NVS po 10 s");
+
+  // interwal 15 min: nastepny blok 15 min po ostatnim (a nie po 60)
+  set("interwal_pomiaru", "15");
+  CHECK(last("szambo/interwal_pomiaru") == "15", "interwal 15 nie przyjety");
+  mark = g_mqttLog.size();
+  runMs(15UL * 60UL * 1000UL);
+  CHECK(countTopic("szambo/odleglosc", mark) == 1, "brak pomiaru po 15 min");
+  runMs(16UL * 60UL * 1000UL);
+  CHECK(countTopic("szambo/odleglosc", mark) == 2, "drugi pomiar nie po 15 min");
+  CHECK(Preferences::db["szambo/interwal_min"] == 15, "interwal nie zapisany do NVS");
+
+  // restart: ustawienia z NVS, pierwszy pomiar z nowa geometria (85 cm -> 80 cm cieczy z 100 cm = 80 %)
+  app.client.disconnect();
+  setup();
+  mark = g_mqttLog.size();
+  runMs(20000);
+  CHECK(app.ready(), "sesja po restarcie");
+  CHECK(last("szambo/odleglosc_dna") == "165" && last("szambo/poziom_100") == "100" && last("szambo/pojemnosc") == "5000" &&
+        last("szambo/interwal_pomiaru") == "15", "ustawienia nie przetrwaly restartu");
+  CHECK(countTopic("szambo/napelnienie", mark) >= 1 && last("szambo/napelnienie").rfind("8", 0) == 0, "pomiar po restarcie bez nowej geometrii");
+
+  // uszkodzony zapis (zly uklad pol w NVS): geometria domyslna
+  Preferences::db["szambo/dno_cm"] = 110;   // 110 - 100 = 10 cm
+  app.client.disconnect();
+  setup();
+  runMs(20000);
+  CHECK(last("szambo/odleglosc_dna") == "145" && last("szambo/poziom_100") == "120", "zly uklad z NVS nie zastapiony domyslnym");
 
   if (fails) return 1;
   printf("scenariusz awarii czujnika szamba OK\n");

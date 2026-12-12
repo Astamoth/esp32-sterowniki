@@ -16,7 +16,7 @@ sprzęcie i wydania są moje, a kod powstaje we współpracy z AI (Claude).
 | **Nawadnianie** (ESP32-WROOM-32U) | 10 zaworów 24 V AC | blokada break-before-make, limit pracy zaworu 30 min, awaryjne zamknięcie po 5 min bez łączności, po resecie wszystkie zawory zamknięte |
 | **Basen i kolektor słoneczny** (ESP32-WROOM-32U) | pompy basenu i kolektora | automatyka pompy obiegowej od nasłonecznienia (panel PV + INA219) i różnicy temperatur na kolektorze, tryby auto / ręczny, po awaryjnym restarcie powrót do ostatniego stanu pomp |
 | **Pompa CO** (nanoESP32-C6, ekran) | pompa obiegowa kuchni kaflowej z płaszczem wodnym | autonomiczna logika z priorytetami (awaria czujnika = pompa pracuje), ochrona pompy przed zakleszczeniem, ekran z odczytami pobieranymi przez MQTT ze sterownika basenu |
-| **Poziom szamba** | pomiar poziomu | filtrowanie odczytów i alarm awarii pomiaru; w testach na gałęzi `wydanie/core-1.7` |
+| **Poziom szamba** | pomiar poziomu | filtrowanie odczytów i alarm awarii pomiaru, wymiary zbiornika i interwał pomiaru ustawiane w Home Assistant; w testach na gałęzi `wydanie/core-1.7` |
 
 <p align="center"><img src="docs/img/sterownik-montaz.jpg" width="560" alt="Sterownik nawadniania (10 sekcji) w trakcie montażu: moduł 8 przekaźników, przed dołożeniem dwóch kolejnych kanałów"><br><em>Sterownik nawadniania (10 sekcji) w trakcie montażu: moduł 8 przekaźników, przed dołożeniem dwóch kolejnych kanałów</em></p>
 
@@ -73,6 +73,23 @@ oraz odbiera polecenia, a Home Assistant sam wykrywa jego encje. Źródło schem
 
 Numer wersji sterownika jest w pliku `.ino` (`FW_VERSION`), a nie w nazwie pliku: jeden aktualny szkic na sterownik,
 historia w Git (tagi i commity), nie w kopiach plików.
+
+## Sterownik szamba: montaż i konfiguracja
+
+- **Montaż:** głowica czujnika we włazie, ok. **30 cm nad poziomem 100 %** (minimum 20 cm, martwa strefa RCWL-1655). Przy
+  montażu sprawdź surowe odczyty w konsoli (`zmierz`, potem `surowe`), czy echo od ścian włazu nie skraca odległości.
+- **Konfiguracja w HA** (encje w sekcji „Konfiguracja” urządzenia, zapis w pamięci sterownika 10 s po ostatniej zmianie,
+  #90): „Odległość czujnika od dna” (cm), „Poziom cieczy przy 100 %” (cm nad dnem), „Pojemność przy 100 %” (L),
+  „Interwał pomiaru” (15–120 min, domyślnie 60). Po zmianie geometrii napełnienie i objętość przeliczają się od razu
+  z ostatniego dobrego pomiaru.
+- **Walidacja:** głowica musi być co najmniej 20 cm nad poziomem 100 % (odległość od dna − poziom 100 % ≥ 20). Zła wartość
+  jest odrzucana, a pole w HA wraca do obecnej. Przy zmianie obu wymiarów najpierw wpisz ten, który zwiększa zapas
+  (np. przy głębszym montażu najpierw odległość od dna).
+- **Interwał a automatyzacje:** wyzwalacze w HA oparte na czasie trwania stanu (np. SMS o wywóz, #79: „powyżej progu przez
+  1 h 30 min”) zakładają pomiar co 60 min. Przy innym interwale dopasuj czas trwania (ok. 1,5 × interwał), żeby wymagał
+  dwóch kolejnych pomiarów.
+- Diagnostyka pomiaru w HA: „Stan pomiaru” i „Problem sterownika” (`SENSOR_FAIL`). Liczby próbek i kolejnych błędów są
+  w konsoli (`pomiar`) i w logu.
 
 ## Hasła (CcSecrets) – nigdy w repozytorium
 
