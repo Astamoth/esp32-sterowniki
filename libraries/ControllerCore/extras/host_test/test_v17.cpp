@@ -240,6 +240,17 @@ int main() {
     Preferences::failWrite = false;
     for (int i = 0; i < 12; i++) { t += 1000; sl.loop(t); }
     CHECK(count(Serial.captured, "[SETTINGS] Saved on_temp=210 (writes: 2)") == 1);
+    // blad otwarcia NVS: linia bledu raz na serie (kilka ponowien), po naprawie zapis i linia "Saved"
+    Serial.captured.clear();
+    Preferences::failBegin = true;
+    uint32_t errBefore = sl.errorCount();
+    sl.set((uint8_t)kl, 220, t);
+    for (int i = 0; i < 35; i++) { t += 1000; sl.loop(t); }
+    CHECK(sl.errorCount() - errBefore >= 3);
+    CHECK(count(Serial.captured, "[SETTINGS] NVS open failed; save postponed.") == 1 && count(Serial.captured, "[SETTINGS] Saved") == 0);
+    Preferences::failBegin = false;
+    for (int i = 0; i < 12; i++) { t += 1000; sl.loop(t); }
+    CHECK(count(Serial.captured, "[SETTINGS] Saved on_temp=220 (writes: 3)") == 1);
     Serial.capture = false; Serial.captured.clear();
   }
 
