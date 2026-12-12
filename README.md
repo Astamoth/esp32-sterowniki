@@ -68,7 +68,7 @@ oraz odbiera polecenia, a Home Assistant sam wykrywa jego encje. Źródło schem
 | `firmware/esp32_szambo_controller/` | pomiar poziomu szamba (ESP-WROOM-32, czujnik ultradźwiękowy RCWL-1655) | 1.0R (w testach) |
 | `templates/CcSecrets/` | **szablon** pliku z hasłami (puste pola) | 1.0.0 |
 | `tests/`, `tests_hw/` | testy logiki na komputerze i szkice testowe na sprzęt | |
-| `docs/` | BACKLOG, specyfikacja CO, schematy, automatyzacja HA, migracja na schemat Core 1.6 | |
+| `docs/` | BACKLOG, specyfikacja CO, schematy, automatyzacje HA (push sterowników, SMS do firmy przy pełnym szambie), migracja na schemat Core 1.6 | |
 | `tools/` | skrypt budujący paczki ZIP | |
 
 Numer wersji sterownika jest w pliku `.ino` (`FW_VERSION`), a nie w nazwie pliku: jeden aktualny szkic na sterownik,

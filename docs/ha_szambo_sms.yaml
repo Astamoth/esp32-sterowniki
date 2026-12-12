@@ -1,0 +1,179 @@
+# Szambo: SMS do firmy wywozacej nieczystosci, gdy szambo jest prawie pelne (#79).
+# Repozytorium jest publiczne: w tym pliku sa TYLKO placeholdery. Prawdziwe dane wpisz lokalnie w HA.
+#
+# WDROZENIE (kolejnosc):
+#  1. SMSAPI (smsapi.pl): konto, doladowanie, zweryfikowana nazwa nadawcy (do czasu weryfikacji SMS idzie jako "Test"),
+#     token OAuth z panelu (Ustawienia API > Tokeny API; wystarczy uprawnienie SMS).
+#  2. secrets.yaml w HA (NIGDY w repo), cala wartosc naglowka razem ze slowem Bearer:
+#       smsapi_bearer: "Bearer TWOJ_TOKEN_SMSAPI"
+#  3. configuration.yaml: sekcje rest_command i input_* z dokumentu 1 ponizej (albo pomocniki z UI o tych samych ID),
+#     potem Narzedzia deweloperskie > YAML > Sprawdz konfiguracje i restart HA. Prog ustaw raz na 90 (start = min. 50).
+#  4. Automatyzacje z dokumentow 2 i 3 (Ustawienia > Automatyzacje > Nowa > Edytuj w YAML), kazda osobno.
+#     Zamien placeholdery: notify.mobile_app_TWOJ_TELEFON, NUMER_FIRMY, NAZWA_NADAWCY i dane w tresci SMS.
+#     Sprawdz ID encji sterownika (Ustawienia > Urzadzenia > Sterownik szamba); ponizej sa domyslne z nazw encji.
+#  5. Test: najpierw tryb testowy (input_boolean.szambo_sms_tryb_testowy wlaczony: SMSAPI sprawdza zapytanie,
+#     nic nie wysyla i nie pobiera oplaty), potem jeden prawdziwy SMS na WLASNY numer zamiast numeru firmy.
+#     Automatyzacje uruchamiaj recznie z menu "Uruchom akcje" (pomija wyzwalacze i warunki).
+#
+# DZIALANIE:
+#  - SMS, gdy napelnienie > prog (domyslnie 90 %) przez 1,5 h, czyli potwierdzone dwoma pomiarami godzinnymi,
+#    albo codziennie o 8:00, jesli prog jest juz przekroczony (przekroczenie w nocy, restart HA).
+#  - Warunki: SMS jeszcze nie wyslany (flaga), od ostatniego minelo >= 7 dni, pomiar OK, brak SENSOR_FAIL, 8:00-19:00.
+#  - Po wyslaniu: flaga, czas ostatniego SMS i push. Blad bramki: push o bledzie, flaga zostaje wylaczona
+#    (kolejna proba nastepnego dnia o 8:00).
+#  - Napelnienie < 30 % przez 2 h: flaga kasowana i push "szambo oproznione".
+#  - Przy awarii czujnika sterownik publikuje puste pomiary (HA: "nieznany"), wiec prog sie nie wyzwoli.
+#  - Tresc SMS bez polskich znakow i <= 160 znakow (1 SMS); normalize=1 i tak usuwa ogonki.
+#    SMS z nazwy nadawcy nie przychodzi z Twojego numeru i firma nie moze na niego odpisac: numer kontaktowy w tresci.
+
+# ===================================================================
+# 1. configuration.yaml
+# ===================================================================
+rest_command:
+  szambo_sms:
+    url: https://api.smsapi.pl/sms.do
+    method: post
+    headers:
+      Authorization: !secret smsapi_bearer
+    content_type: application/x-www-form-urlencoded
+    # test=1: SMSAPI tylko sprawdza zapytanie (bez wysylki i oplaty).
+    payload: >-
+      to={{ to | urlencode }}&from={{ sender | urlencode }}&message={{ message | urlencode }}&format=json&normalize=1&test={{ 1 if (test | default(false) | bool(false)) else 0 }}
+    timeout: 20
+
+input_number:
+  szambo_prog_sms:
+    name: Szambo - próg SMS do firmy
+    min: 50   # bez 'initial' (nadpisywaloby zmiane przy kazdym restarcie HA): po utworzeniu ustaw 90 raz recznie
+    max: 100
+    step: 1
+    unit_of_measurement: '%'
+    icon: mdi:storage-tank
+    mode: box
+
+input_boolean:
+  szambo_sms_wyslany:
+    name: Szambo - SMS do firmy wysłany
+    icon: mdi:message-check-outline
+  szambo_sms_tryb_testowy:
+    name: Szambo - SMS tryb testowy (bez wysyłki)
+    icon: mdi:test-tube
+
+input_datetime:
+  szambo_sms_ostatni:
+    name: Szambo - ostatni SMS do firmy
+    has_date: true
+    has_time: true
+    icon: mdi:calendar-clock
+
+---
+# ===================================================================
+# 2. Automatyzacja: zamowienie wywozu SMS
+# ===================================================================
+alias: Szambo - zamów wywóz SMS
+description: >-
+  SMS do firmy wywożącej nieczystości (SMSAPI), gdy napełnienie szamba przekroczy próg; push do właściciela (#79)
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.sterownik_szamba_napelnienie_szamba
+    above: input_number.szambo_prog_sms
+    for: '01:30:00'
+  - trigger: time
+    at: '08:00:00'
+conditions:
+  - condition: state
+    entity_id: input_boolean.szambo_sms_wyslany
+    state: 'off'
+  - condition: time
+    after: '08:00:00'
+    before: '19:00:00'
+  - condition: template
+    value_template: >-
+      {{ is_number(states('sensor.sterownik_szamba_napelnienie_szamba')) and
+         states('sensor.sterownik_szamba_napelnienie_szamba') | float >= states('input_number.szambo_prog_sms') | float(90) }}
+  - condition: state
+    entity_id: sensor.sterownik_szamba_stan_pomiaru
+    state: OK
+  - condition: template
+    value_template: "{{ 'SENSOR_FAIL' not in states('sensor.sterownik_szamba_opis_problemu_sterownika') }}"
+  # Limit: najwyzej jeden SMS na 7 dni (np. gdy flaga zostala skasowana falszywym niskim odczytem).
+  - condition: template
+    value_template: >-
+      {{ as_timestamp(now()) - as_timestamp(states('input_datetime.szambo_sms_ostatni'), 0) >= 7 * 86400 }}
+actions:
+  - action: rest_command.szambo_sms
+    continue_on_error: true
+    response_variable: sms_resp
+    data:
+      to: '48NUMER_FIRMY'
+      sender: NAZWA_NADAWCY
+      test: "{{ is_state('input_boolean.szambo_sms_tryb_testowy', 'on') }}"
+      message: >-
+        Dzien dobry, prosze o wywoz szamba (ok. {{ objetosc }} m3).
+        IMIE NAZWISKO, ul. ULICA 00, 00-000 MIEJSCOWOSC. Kontakt: tel. TWOJ_NUMER. SMS automatyczny.
+  - variables:
+      sms_ok: >-
+        {{ sms_resp is defined and sms_resp.status == 200 and sms_resp.content is mapping
+           and sms_resp.content.error is not defined and (sms_resp.content.count | default(0) | int(0)) > 0 }}
+      sms_err: >-
+        {% if sms_resp is not defined %}brak odpowiedzi bramki (sieć, limit czasu)
+        {% elif sms_resp.content is mapping and sms_resp.content.error is defined %}SMSAPI {{ sms_resp.content.error }}: {{ sms_resp.content.message | default('') }}
+        {% else %}HTTP {{ sms_resp.status }}{% endif %}
+      tryb_testowy: "{{ is_state('input_boolean.szambo_sms_tryb_testowy', 'on') }}"
+  - if:
+      - condition: template
+        value_template: '{{ sms_ok and not tryb_testowy }}'
+    then:
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.szambo_sms_wyslany
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.szambo_sms_ostatni
+        data:
+          timestamp: '{{ now().timestamp() }}'
+  - action: notify.mobile_app_TWOJ_TELEFON
+    data:
+      title: >-
+        {% if not sms_ok %}⚠️ Szambo: SMS do firmy nie poszedł{% elif tryb_testowy %}🧪 Szambo: test SMS OK (bez
+        wysyłki){% else %}📨 Szambo: wysłano SMS do firmy{% endif %}
+      message: >-
+        Napełnienie {{ states('sensor.sterownik_szamba_napelnienie_szamba') }} %, ok. {{ objetosc }} m³.
+        {% if not sms_ok %}Błąd: {{ sms_err | trim }}. Zadzwoń do firmy; kolejna próba jutro o 8:00.
+        {% elif not tryb_testowy %}Firma może potwierdzić telefonicznie.{% endif %}
+      data:
+        tag: szambo_sms
+        group: sterowniki
+variables:
+  objetosc: "{{ states('sensor.sterownik_szamba_objetosc_sciekow') | float(0) | round(1) }}"
+mode: single
+
+---
+# ===================================================================
+# 3. Automatyzacja: szambo oproznione (kasowanie flagi)
+# ===================================================================
+alias: Szambo - opróżnione
+description: Kasuje flagę „SMS do firmy wysłany”, gdy napełnienie spadnie poniżej 30 % (#79)
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.sterownik_szamba_napelnienie_szamba
+    below: 30
+    for: '02:00:00'
+conditions:
+  - condition: state
+    entity_id: input_boolean.szambo_sms_wyslany
+    state: 'on'
+actions:
+  - action: input_boolean.turn_off
+    target:
+      entity_id: input_boolean.szambo_sms_wyslany
+  - action: notify.mobile_app_TWOJ_TELEFON
+    data:
+      title: ✅ Szambo opróżnione
+      message: >-
+        Napełnienie {{ states('sensor.sterownik_szamba_napelnienie_szamba') }} %. Kolejny SMS do firmy przy
+        {{ states('input_number.szambo_prog_sms') | int(90) }} %.
+      data:
+        tag: szambo_sms
+        group: sterowniki
+mode: single
