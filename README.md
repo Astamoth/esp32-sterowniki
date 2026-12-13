@@ -17,6 +17,8 @@ w tagach `pool-*`). Steruje pompą basenu i pompą obiegową kolektora słoneczn
 - **Automatyka pompy obiegowej w sterowniku:** start od nasłonecznienia mierzonego panelem PV (INA219), po przepłukaniu
   dalsza praca zależna od różnicy temperatur za i przed kolektorem, tryby auto / ręcznie ON / ręcznie OFF. Działa bez
   Wi-Fi, MQTT i Home Assistant. Logika jest wydzielona i testowana na komputerze.
+- **Progi automatyki ustawiane w Home Assistant:** próg startu nasłonecznienia, kalibracja panelu PV, minimalny zysk
+  temperatury i czas przepłukania (encje konfiguracji, zapis w pamięci NVS), bez wgrywania firmware przy kalibracji.
 - **Blokady ochronne:** po nieudanym starcie (brak zysku temperatury) blokada ponownego startu 10, 20 i 40 min; bez
   odczytu PV pompa nie startuje, a przy awarii czujnika temperatury pracująca pompa zależy tylko od nasłonecznienia.
 - **Zachowanie po resecie:** po włączeniu zasilania pompy wyłączone; po awaryjnym restarcie (watchdog, brownout, OTA)
@@ -84,7 +86,7 @@ oraz odbiera polecenia, a Home Assistant sam wykrywa jego encje. Źródło schem
 |---|---|---|
 | `libraries/ControllerCore/` | wspólna biblioteka (watchdog, Wi-Fi, OTA, sesja MQTT, discovery HA, diagnostyka, DS18B20, ustawienia NVS, odczyty z innych sterowników, fasada CcApp, konsola poleceń, wspólny schemat tematów) | 1.7.0 |
 | `firmware/esp32_co_controller/` | sterownik pompy obiegowej CO (ESP32-C6, ekran, dioda RGB) | 1.5R |
-| `firmware/esp32_pool_controller/` | sterownik basenu i kolektora | 5.7R |
+| `firmware/esp32_pool_controller/` | sterownik basenu i kolektora | 5.8R |
 | `firmware/esp32_irrigation_controller/` | sterownik nawadniania (10 zaworów) | 3.7R |
 | `firmware/esp32_szambo_controller/` | pomiar poziomu szamba (ESP-WROOM-32, czujnik ultradźwiękowy RCWL-1655) | 1.0R |
 | `templates/CcSecrets/` | **szablon** pliku z hasłami (puste pola) | 1.0.0 |

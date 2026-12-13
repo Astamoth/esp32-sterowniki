@@ -1,4 +1,4 @@
-#include <ControllerCore.h>   // biblioteka ControllerCore >= 1.7.0 (5.7R)
+#include <ControllerCore.h>   // biblioteka ControllerCore >= 1.7.0 (5.8R)
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <Adafruit_AHTX0.h>
@@ -9,7 +9,7 @@
 #include "PoolSolarLogic.h"   // automatyka pompy obiegowej (ticket #57), testy: tests/pool_solar_logic
 
 // =====================================================
-// ESP32 POOL CONTROLLER 5.7R
+// ESP32 POOL CONTROLLER 5.8R
 // Wymaga ControllerCore 1.7.0: fasada CcApp (licznik startow, watchdog, Wi-Fi, OTA, self-diagnostyka, diagnostyka HA,
 // discovery, sesja MQTT, konsola) i wspolny schemat tematow (#27, #63).
 // Platforma docelowa: ESP32-WROOM-32U, Arduino-ESP32 3.x
@@ -19,6 +19,9 @@
 //  - POWERON / reset przyciskiem EN: pompy OFF.
 //  - WDT / PANIC / BROWNOUT / SOFTWARE (np. OTA): powrot do ostatniego stanu (pamiec RTC).
 //  - 3 awaryjne restarty bez 10 min stabilnej pracy: pompy OFF.
+// 5.8R (#92): prog startu naslonecznienia, kalibracja panelu PV, minimalny zysk dT i czas przeplukania ustawiane w HA
+//   (number w kategorii config, NVS "pool", zapis 10 s po zmianie; domyslnie dotychczasowe stale). Zmiana dziala od razu,
+//   bez zmiany stanu automatyki (PoolSolarLogic::setParams). Progi czujnika deszczu jako stale RAIN_ON_PCT / RAIN_OFF_PCT.
 // 5.7R (#75): czasy w uint32_t (bez zmiany dzialania na ESP32), logi przez CC_LOG, bez nadmiarowych sprawdzen MQTT.
 // 5.7R (#78): awaria DS18B20, AHT20, BMP280 lub INA219 = SENSOR_FAIL ("Problem sterownika"); przy bledzie odczytu DS18B20
 //   temperatura nie jest publikowana (HA zostaje z ostatnim dobrym odczytem), od 3. bledu None.
@@ -40,7 +43,7 @@
 // i temat kolektor/cmd/obiegowa usuniete; czy pompa pracuje, widac w stanie automatyki. Automatyka dziala bez Wi-Fi i MQTT.
 // =====================================================
 
-constexpr const char* FW_VERSION = "5.7R";
+constexpr const char* FW_VERSION = "5.8R";
 
 // WEAK_WIFI: prog RSSI z ControllerCore (domyslnie -80 dBm od 1.7.0, CcSelfDiagConfig::weakRssiDbm); szkic go nie ustawia.
 
@@ -73,14 +76,15 @@ constexpr uint8_t I2C_SDA_PIN    = 21;
 constexpr uint8_t I2C_SCL_PIN    = 22;
 
 // ---------------- AUTOMATYKA POMPY OBIEGOWEJ (ticket #57) ----------------
-// Wartosci startowe; do korekty po pomiarach (zapisac w tickecie #57).
 constexpr uint8_t INA219_ADDR = 0x40;                       // panel PV w zwarciu na boczniku 0,1 Ohm modulu INA219
-constexpr float PV_WM2_PER_MA = 1000.0f / 115.0f;           // kalibracja: W/m2 na 1 mA (prad zwarcia ok. 115 mA przy 1000 W/m2)
-constexpr int32_t SUN_START_WM2 = 300;                      // prog startu
-constexpr int32_t SUN_HYST_WM2 = 100;                       // flaga "slonce" gasnie ponizej 300 - 100 = 200 W/m2
+// Ustawienia z HA (#92): wartosc domyslna (dawna stala), zakres; NVS "pool". Kalibracja PV = prad zwarcia panelu przy
+// 1000 W/m2 (naslonecznienie = prad * 1000 / kalibracja). Dolny prog 150: flaga "slonce" gasnie najnizej przy 50 W/m2.
+constexpr int32_t CFG_SUN_DEFAULT_WM2 = 300, CFG_SUN_MIN_WM2 = 150, CFG_SUN_MAX_WM2 = 800;           // prog startu
+constexpr int32_t CFG_PV_DEFAULT_MA = 115, CFG_PV_MIN_MA = 50, CFG_PV_MAX_MA = 300;                  // kalibracja PV
+constexpr int32_t CFG_DT_DEFAULT_TENTHS = 5, CFG_DT_MIN_TENTHS = 2, CFG_DT_MAX_TENTHS = 30;          // min. zysk za-przed, 0,1 K
+constexpr int32_t CFG_FLUSH_DEFAULT_MIN = 3, CFG_FLUSH_MIN_MIN = 1, CFG_FLUSH_MAX_MIN = 10;          // przeplukanie (dT ignorowane)
+constexpr int32_t SUN_HYST_WM2 = 100;                       // flaga "slonce" gasnie ponizej progu - 100 W/m2 (strefa martwa)
 constexpr uint32_t SUN_CONFIRM_MS = 2UL * 60UL * 1000UL;    // prog musi byc spelniony nieprzerwanie tyle czasu
-constexpr uint32_t FLUSH_MS = 3UL * 60UL * 1000UL;          // przeplukanie po starcie (dT ignorowane)
-constexpr int32_t DT_MIN_TENTHS = 5;                        // minimalny zysk za-przed: 0,5 K
 constexpr uint32_t DT_STOP_CONFIRM_MS = 3UL * 60UL * 1000UL; // zysk ponizej minimum tyle czasu = stop
 constexpr uint32_t GOOD_RUN_MS = 20UL * 60UL * 1000UL;      // praca z zyskiem tyle czasu zeruje licznik blokad
 constexpr uint32_t LOCKOUT1_MS = 10UL * 60UL * 1000UL;      // blokady po kolejnych nieudanych startach
@@ -123,6 +127,11 @@ int rainPercent = -1;
 bool rainDetected = false;
 bool rainStateInitialized = false;
 
+// Czujnik deszczu (#92): histereza stanu "deszcz" w % odczytu analogowego; wlasciwosc czujnika, bez encji w HA.
+// Deszcz tylko informuje (HA), nie wplywa na pompy.
+constexpr int RAIN_ON_PCT = 7;    // powyzej: deszcz
+constexpr int RAIN_OFF_PCT = 5;   // ponizej: brak deszczu; po starcie stan od tego progu
+
 constexpr uint8_t I2C_FAIL_LIMIT = 3;
 uint8_t ahtFailCount = 0;
 uint8_t bmpFailCount = 0;
@@ -148,6 +157,8 @@ CcMqttSession& mqtt = app.mqtt;
 CcWifi& wifi = app.wifi;
 CcSelfDiag& selfDiag = app.selfDiag;
 CcDiagnostics& diag = app.diag;
+CcSettings settings;      // #92: ustawienia automatyki z HA (NVS "pool")
+int sSun = -1, sPv = -1, sDt = -1, sFlush = -1;   // indeksy w settings
 CcRtcState rtc;           // w polu value() przechowujemy maske pomp (bit0 = piaskowa, bit1 = obiegowa)
 
 // ---------------- INTERWALY ----------------
@@ -183,7 +194,12 @@ const char* K_RAIN_PCT = "deszcz_procent";
 const char* K_AIR_TEMP = "temp_powietrza";     // tez na ekranie sterownika CO
 const char* K_AIR_HUM = "wilgotnosc";          // tez na ekranie sterownika CO
 const char* K_PRESSURE = "cisnienie";          // tez na ekranie sterownika CO
+const char* K_CFG_SUN = "prog_slonca";         // number config (#92)
+const char* K_CFG_PV = "kalibracja_pv";        // number config (#92)
+const char* K_CFG_DT = "min_zysk_dt";          // number config (#92), K z krokiem 0,1
+const char* K_CFG_FLUSH = "czas_przeplukania"; // number config (#92)
 int cmdSand = -1, cmdMode = -1;                // indeksy tematow polecen (z app.addCommand)
+int cmdSun = -1, cmdPv = -1, cmdDt = -1, cmdFlush = -1;
 
 // =====================================================
 // PUBLIKACJA MQTT – retained state (CcApp: basen/<klucz>, brak wartosci = None)
@@ -253,11 +269,11 @@ void restorePumpsAfterReset() {
 // =====================================================
 SolarParams solarParams() {
   SolarParams p;
-  p.sunStartWm2 = SUN_START_WM2;
+  p.sunStartWm2 = settings.get((uint8_t)sSun);
   p.sunHystWm2 = SUN_HYST_WM2;
   p.sunConfirmMs = SUN_CONFIRM_MS;
-  p.flushMs = FLUSH_MS;
-  p.dtMinTenths = DT_MIN_TENTHS;
+  p.flushMs = (uint32_t)settings.get((uint8_t)sFlush) * 60000UL;
+  p.dtMinTenths = settings.get((uint8_t)sDt);
   p.dtStopConfirmMs = DT_STOP_CONFIRM_MS;
   p.goodRunMs = GOOD_RUN_MS;
   p.lockoutMs[0] = LOCKOUT1_MS;
@@ -343,6 +359,53 @@ void executeModeCommand(uint8_t index, const char* text) {
 }
 
 // =====================================================
+// USTAWIENIA AUTOMATYKI Z HA (#92)
+// =====================================================
+void logSettings() {
+  CC_LOG("[USTAWIENIA] Prog startu %ld W/m2 | kalibracja PV %ld mA | min. zysk dT %ld.%ld K | przeplukanie %ld min\n",
+         (long)settings.get((uint8_t)sSun), (long)settings.get((uint8_t)sPv), (long)(settings.get((uint8_t)sDt) / 10),
+         (long)(settings.get((uint8_t)sDt) % 10), (long)settings.get((uint8_t)sFlush));
+}
+
+bool publishSetting(int s) {
+  if (s == sSun) return app.publishInt(K_CFG_SUN, settings.get((uint8_t)sSun));
+  if (s == sPv) return app.publishInt(K_CFG_PV, settings.get((uint8_t)sPv));
+  if (s == sDt) return app.publishFloat(K_CFG_DT, settings.get((uint8_t)sDt) / 10.0f, true, 1);
+  if (s == sFlush) return app.publishInt(K_CFG_FLUSH, settings.get((uint8_t)sFlush));
+  return false;
+}
+
+bool publishSettings() {
+  bool ok = publishSetting(sSun);
+  ok &= publishSetting(sPv);
+  ok &= publishSetting(sDt);
+  ok &= publishSetting(sFlush);
+  return ok;
+}
+
+// Zla wartosc (poza zakresem) jest odrzucana; stan publikujemy zawsze, wiec pole w HA wraca do obecnej (wzorzec #90).
+// Wartosc nieliczbowa odrzuca juz CcMqttSession. Nowe progi dzialaja od razu, bez zmiany stanu automatyki.
+void executeNumber(uint8_t index, float value) {
+  int s = -1;
+  float scale = 1.0f;
+  if ((int)index == cmdSun) s = sSun;
+  else if ((int)index == cmdPv) s = sPv;
+  else if ((int)index == cmdDt) { s = sDt; scale = 10.0f; }
+  else if ((int)index == cmdFlush) s = sFlush;
+  if (s < 0) return;
+
+  float scaled = value * scale;
+  long v = (scaled > -1e6f && scaled < 1e6f) ? lroundf(scaled) : -1;   // lroundf poza zakresem long = UB; -1 = poza kazdym zakresem
+  if (!settings.inRange((uint8_t)s, (int32_t)v)) {
+    CC_LOG("[USTAWIENIA] Odrzucono %.2f (poza zakresem)\n", (double)value);
+  } else if ((int32_t)v != settings.get((uint8_t)s) && settings.set((uint8_t)s, (int32_t)v, millis())) {
+    solar.setParams(solarParams());
+    logSettings();
+  }
+  publishSetting(s);
+}
+
+// =====================================================
 // DIAGNOSTYKA HA – encje biblioteczne (CcApp) + encje projektu
 // =====================================================
 // Z biblioteki (CcApp): uptime, free_heap, min_free_heap, max_alloc_heap, wifi_reconnects, wifi_rssi,
@@ -358,6 +421,17 @@ void setupDiagnostics() {
 // HOME ASSISTANT DISCOVERY – encje projektu (5.6R, #63: homeassistant/<typ>/basen/<klucz>/config)
 // =====================================================
 // Temat stanu, polecenia i unique_id wylicza biblioteka z klucza. Diagnostyke biblioteki CcApp publikuje po tych encjach.
+// Ustawienie (#92): number w kategorii config, pole do wpisania. scale = ile jednostek NVS na jednostke w HA
+// (dT: 10, czyli dziesiate czesci K i krok 0,1). Wzorzec jak configNumber() w szkicu szamba (#90); przeniesienie do
+// ControllerCore to osobny ticket (README, YAGNI: drugi uzytkownik).
+CcHaEntity configNumber(const char* key, const char* name, const char* deviceClass, const char* unit, const char* icon,
+                        int32_t minV, int32_t maxV, int32_t scale) {
+  CcHaEntity e = CcHaDiscovery::entity("number", key, name, true);
+  e.entityCategory = "config"; e.mode = "box"; e.deviceClass = deviceClass; e.unit = unit; e.icon = icon;
+  e.hasRange = true; e.minValue = (float)minV / scale; e.maxValue = (float)maxV / scale; e.step = 1.0f / scale;
+  return e;
+}
+
 bool publishDiscovery() {
   bool ok = true;
   CcHaEntity e;
@@ -409,6 +483,16 @@ bool publishDiscovery() {
   e.icon = "mdi:pump";
   e.options = MODE_OPTIONS; e.optionCount = 3;
   ok &= app.publishEntity(e);
+
+  // Ustawienia automatyki (#92), kategoria config.
+  ok &= app.publishEntity(configNumber(K_CFG_SUN, "Próg startu nasłonecznienia", "irradiance", "W/m²", "mdi:white-balance-sunny",
+                                       CFG_SUN_MIN_WM2, CFG_SUN_MAX_WM2, 1));
+  ok &= app.publishEntity(configNumber(K_CFG_PV, "Prąd panelu PV przy 1000 W/m²", "current", "mA", "mdi:solar-panel",
+                                       CFG_PV_MIN_MA, CFG_PV_MAX_MA, 1));
+  ok &= app.publishEntity(configNumber(K_CFG_DT, "Minimalny zysk dT", nullptr, "K", "mdi:thermometer-chevron-up",
+                                       CFG_DT_MIN_TENTHS, CFG_DT_MAX_TENTHS, 10));
+  ok &= app.publishEntity(configNumber(K_CFG_FLUSH, "Czas przepłukania", "duration", "min", "mdi:timer-outline",
+                                       CFG_FLUSH_MIN_MIN, CFG_FLUSH_MAX_MIN, 1));
   return ok;
 }
 
@@ -489,7 +573,7 @@ void readPv() {
   uint16_t raw = 0;
   if (ina219Read(INA219_REG_SHUNT, raw)) {
     pvCurrentMa = (int16_t)raw * 0.1f;   // ze znakiem: ujemny prad = odwrotnie podlaczony panel
-    float wm2 = pvCurrentMa * PV_WM2_PER_MA;
+    float wm2 = pvCurrentMa * 1000.0f / (float)settings.get((uint8_t)sPv);   // kalibracja z HA (#92), zakres >= 50 mA
     irradianceWm2 = wm2 > 0.0f ? (int32_t)lroundf(wm2) : 0;
     pvValid = true;
     pvFailCount = 0;
@@ -519,13 +603,13 @@ void startSensorCycle(uint32_t now) {
   int rainDigitalRaw = digitalRead(RAIN_DIGITAL);
   (void)rainDigitalRaw; // Zachowany odczyt pinu; prog deszczu bazuje na analogowym % jak w v3.1.
 
-  // Histereza: wlacz przy >7%, wylacz przy <5%; ogranicza migotanie stanu.
+  // Histereza: wlacz powyzej RAIN_ON_PCT, wylacz ponizej RAIN_OFF_PCT; ogranicza migotanie stanu.
   if (!rainStateInitialized) {
-    rainDetected = rainPercent > 5;
+    rainDetected = rainPercent > RAIN_OFF_PCT;
     rainStateInitialized = true;
-  } else if (!rainDetected && rainPercent > 7) {
+  } else if (!rainDetected && rainPercent > RAIN_ON_PCT) {
     rainDetected = true;
-  } else if (rainDetected && rainPercent < 5) {
+  } else if (rainDetected && rainPercent < RAIN_OFF_PCT) {
     rainDetected = false;
   }
 
@@ -667,6 +751,7 @@ bool syncPoolStates() {
   if (!publishPumpStates()) return false;
   if (!publishCurrentSensorStates()) return false;
   if (!publishSolarStates()) return false;
+  if (!publishSettings()) return false;
   return true;
 }
 
@@ -722,6 +807,14 @@ void setup() {
   app.beginBoot(cfg);   // licznik startow (log z powodem resetu) i watchdog
   rtc.begin(MAX_UNEXPECTED_RESETS, STABLE_RUN_MS);  // przed pierwszym setValue()
   restorePumpsAfterReset();
+  // Ustawienia automatyki z NVS (#92); bez NVS dzialaja wartosci domyslne (dawne stale).
+  settings.begin("pool");
+  sSun = settings.add("sun_wm2", CFG_SUN_DEFAULT_WM2, CFG_SUN_MIN_WM2, CFG_SUN_MAX_WM2);
+  sPv = settings.add("pv_ma", CFG_PV_DEFAULT_MA, CFG_PV_MIN_MA, CFG_PV_MAX_MA);
+  sDt = settings.add("dt_min", CFG_DT_DEFAULT_TENTHS, CFG_DT_MIN_TENTHS, CFG_DT_MAX_TENTHS);
+  sFlush = settings.add("flush_min", CFG_FLUSH_DEFAULT_MIN, CFG_FLUSH_MIN_MIN, CFG_FLUSH_MAX_MIN);
+  if (!settings.load()) CC_LOG("[USTAWIENIA] NVS niedostepny: wartosci domyslne.\n");
+  logSettings();
   // Automatyka po resecie: tryb auto; pompa przywrocona ON = przeplukanie i dT, OFF = czekanie na slonce.
   solar.begin(solarParams(), pumpCirculationState, millis());
   CC_LOG("[AUTO] Start automatyki: %s\n", solarStateText(solar.state()));
@@ -768,7 +861,13 @@ void setup() {
   setupDiagnostics();
   cmdSand = app.addCommand(K_SAND);                     // basen/pompa_piaskowa/set (ON/OFF)
   cmdMode = app.addCommand(K_MODE, CcCmdKind::Text);    // basen/tryb_obiegowej/set (auto / reczne ON / reczne OFF)
+  cmdSun = app.addCommand(K_CFG_SUN, CcCmdKind::Number);       // basen/prog_slonca/set (liczba, #92)
+  cmdPv = app.addCommand(K_CFG_PV, CcCmdKind::Number);         // basen/kalibracja_pv/set
+  cmdDt = app.addCommand(K_CFG_DT, CcCmdKind::Number);         // basen/min_zysk_dt/set (K)
+  cmdFlush = app.addCommand(K_CFG_FLUSH, CcCmdKind::Number);   // basen/czas_przeplukania/set (min)
   mqtt.onParse(parsePumpCommand);
+  mqtt.onExecuteNumber(executeNumber);
+  app.ota.onEnd([]() { settings.flush(); });   // #92 (U-1): zmiana z HA sprzed < 10 s nie przepada przy restarcie po OTA
   mqtt.onExecute(executePumpCommand);
   mqtt.onExecuteText(executeModeCommand);
   mqtt.onSync(syncPoolStates);
@@ -790,6 +889,7 @@ void loop() {
   processSensorMeasurements(millis()); // zawsze, rowniez bez Wi-Fi/MQTT
   updateSolar(millis());               // automatyka pompy obiegowej, tez bez Wi-Fi/MQTT
   rtc.loop();                          // po 10 min stabilnej pracy zeruje licznik awarii
+  settings.loop(millis());             // zapis zmienionych ustawien do NVS 10 s po ostatniej zmianie (#92)
 
   // Diagnostyka co 5 min, RSSI, koniec pomiaru petli (bez OTA), "Problem sterownika", watchdog.
   app.loopEnd();
