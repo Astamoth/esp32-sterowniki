@@ -1,6 +1,6 @@
 # Backlog
 
-Backlog jest prowadzony w **GitHub Issues**: https://github.com/Astamoth/esp32-sterowniki/issues (etykiety `obszar:*`, `typ:*`, kamienie milowe). Ten plik to tylko indeks; szczegóły, zależności i historia są w ticketach. Stare ID (B-xx) są w tytułach.
+Backlog jest prowadzony w **GitHub Issues**: https://github.com/Astamoth/esp32-sterowniki/issues (etykiety `obszar:*`, `typ:*`, `codereview` dla uwag odłożonych z przeglądów, kamienie milowe). Ten plik to tylko indeks; szczegóły, zależności i historia są w ticketach. Stare ID (B-xx) są w tytułach.
 
 Nowe zadanie: Issues → New issue → szablon „Zadanie”. Zamknięcie ticketu = zadanie zrealizowane.
 
