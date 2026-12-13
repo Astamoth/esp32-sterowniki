@@ -14,7 +14,7 @@ sprzęcie i wydania są moje, a kod powstaje we współpracy z AI (Claude).
 | Sterownik | Zadanie | Najważniejsze cechy |
 |---|---|---|
 | **Nawadnianie** (ESP32-WROOM-32U) | 10 zaworów 24 V AC | blokada break-before-make, limit pracy zaworu 30 min, awaryjne zamknięcie po 5 min bez łączności, po resecie wszystkie zawory zamknięte |
-| **Basen i kolektor słoneczny** (ESP32-WROOM-32U) | pompy basenu i kolektora | automatyka pompy obiegowej od nasłonecznienia (panel PV + INA219) i różnicy temperatur na kolektorze, tryby auto / ręczny, po awaryjnym restarcie powrót do ostatniego stanu pomp |
+| **Basen i kolektor słoneczny** (ESP32-WROOM-32U) | pompy basenu i kolektora | automatyka pompy obiegowej od nasłonecznienia (panel PV + INA219) i różnicy temperatur na kolektorze, tryby auto / ręczny, progi automatyki (próg słońca, kalibracja PV, min. zysk dT, przepłukanie) ustawiane w Home Assistant, po awaryjnym restarcie powrót do ostatniego stanu pomp |
 | **Pompa CO** (nanoESP32-C6, ekran) | pompa obiegowa kuchni kaflowej z płaszczem wodnym | autonomiczna logika z priorytetami (awaria czujnika = pompa pracuje), ochrona pompy przed zakleszczeniem, ekran z odczytami pobieranymi przez MQTT ze sterownika basenu |
 | **Poziom szamba** | pomiar poziomu | filtrowanie odczytów i alarm awarii pomiaru, wymiary zbiornika i interwał pomiaru ustawiane w Home Assistant |
 

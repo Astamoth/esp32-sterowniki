@@ -867,6 +867,7 @@ void setup() {
   cmdFlush = app.addCommand(K_CFG_FLUSH, CcCmdKind::Number);   // basen/czas_przeplukania/set (min)
   mqtt.onParse(parsePumpCommand);
   mqtt.onExecuteNumber(executeNumber);
+  app.ota.onEnd([]() { settings.flush(); });   // #92 (U-1): zmiana z HA sprzed < 10 s nie przepada przy restarcie po OTA
   mqtt.onExecute(executePumpCommand);
   mqtt.onExecuteText(executeModeCommand);
   mqtt.onSync(syncPoolStates);

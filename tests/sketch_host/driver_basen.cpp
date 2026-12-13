@@ -6,6 +6,7 @@
 #include "Adafruit_AHTX0.h"
 #include "Adafruit_BMP280.h"
 #include "Preferences.h"
+#include "ArduinoOTA.h"
 #include "../../firmware/esp32_pool_controller/PoolSolarLogic.h"
 
 extern bool ahtAvailable, bmpAvailable, pvAvailable;   // stan czujnikow I2C ze szkicu
@@ -145,6 +146,12 @@ int main() {
   SH_CHECK(shLast("basen/prog_slonca") == "450" && shLast("basen/kalibracja_pv") == "100" &&
            shLast("basen/min_zysk_dt") == "1.2" && shLast("basen/czas_przeplukania") == "5", "ustawienia nie przetrwaly restartu");
   SH_CHECK(solar.params().sunStartWm2 == 450 && solar.params().flushMs == 5UL * 60000UL, "automatyka po restarcie bez ustawien z NVS");
+  // U-1 z przegladu #92: koniec OTA zapisuje zmiane do NVS od razu (restart po OTA nastepuje przed uplywem 10 s)
+  shDeliver("basen/prog_slonca/set", "500"); shRunMs(500);
+  SH_CHECK(Preferences::db["pool/sun_wm2"] == 450, "prog zapisany do NVS przed uplywem 10 s");
+  SH_CHECK((bool)ArduinoOTA.endCb, "brak obslugi konca OTA");
+  if (ArduinoOTA.endCb) ArduinoOTA.endCb();
+  SH_CHECK(Preferences::db["pool/sun_wm2"] == 500, "koniec OTA nie zapisal ustawien do NVS");
 
   if (g_shFails) return 1;
   printf("scenariusze basenu OK\n");
