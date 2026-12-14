@@ -19,7 +19,7 @@ jobs:
         run: bash tests/run_logic.sh
       - name: Przebieg szkicow na komputerze (atrapy; schemat tematow i encji, scenariusze awarii, trzy tryby czasu)
         run: bash tests/sketch_host/run.sh
-      # Te same flagi i komendy podaje README (sekcja "Testy"); zmieniaj w obu miejscach.
+      # Te same flagi i komendy podaje docs/ZASADY_PRACY.md (sekcja "Testy"); zmieniaj w obu miejscach.
       - name: Sanitizery (adresy i niezdefiniowane zachowanie) - biblioteka, logika i szkice
         env:
           EXTRA_FLAGS: -fsanitize=address,undefined -fno-omit-frame-pointer -g

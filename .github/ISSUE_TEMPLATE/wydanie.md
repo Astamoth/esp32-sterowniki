@@ -5,11 +5,11 @@ title: "Wydanie X"
 labels: ["typ:wydanie"]
 ---
 
-Ticket gałęzi `wydanie/X`. Zasady: README, „Zasady pracy” i „Przegląd zmian i architektura”.
+Ticket gałęzi `wydanie/X`. Zasady: `docs/ZASADY_PRACY.md`, „Zasady pracy” i „Przegląd zmian i architektura”.
 
 ## Tickety paczki
 <!-- Numery ticketów z tego wydania; w PR do main każdy jako "Closes #..."
-     Z backlogu przy otwieraniu wydania przeglądamy tylko tickety z etykietą codereview (README, „Gałąź wydania”). -->
+     Z backlogu przy otwieraniu wydania przeglądamy tylko tickety z etykietą codereview (docs/ZASADY_PRACY.md, „Gałąź wydania”). -->
 
 ## Ustalenia dotyczące wydania
 <!-- Decyzje dotyczące całej paczki: wersje, kolejność wgrania, migracje, co testujemy na sprzęcie.
@@ -17,7 +17,7 @@ Ticket gałęzi `wydanie/X`. Zasady: README, „Zasady pracy” i „Przegląd z
 
 ## Przegląd
 Uwagi recenzenta w jednym komentarzu w tym tickecie (rodzaj, plik i linia, status). Status przy uwadze aktualizuje autor
-poprawki, edytując ten komentarz; recenzent przy kolejnym przeglądzie potwierdza zamknięcie uwag blokujących. Najwyżej dwie rundy (README, „Rundy”).
+poprawki, edytując ten komentarz; recenzent przy kolejnym przeglądzie potwierdza zamknięcie uwag blokujących. Najwyżej dwie rundy (docs/ZASADY_PRACY.md, „Rundy”).
 
 ### Odłożone uwagi
 <!-- Każda odłożona uwaga ma ticket w backlogu z etykietą codereview, zakładany przez autora poprawek. Bez tego PR do main nie jest gotowy.

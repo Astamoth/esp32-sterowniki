@@ -19,7 +19,7 @@ labels: ["typ:zadanie"]
 <!-- Po czym poznamy, że gotowe (np. sprawdzone na sprzęcie, wpis w CHANGELOG) -->
 
 ## Zatwierdzenie
-<!-- Duże zmiany (README, „Przegląd zmian i architektura”): przed kodowaniem komentarz właściciela w tym tickecie
+<!-- Duże zmiany (docs/ZASADY_PRACY.md, „Przegląd zmian i architektura”): przed kodowaniem komentarz właściciela w tym tickecie
      albo cytat z sesji, która przygotowała ticket, z datą. Bez tego kodowanie nie startuje. -->
 
 ## Notatki
