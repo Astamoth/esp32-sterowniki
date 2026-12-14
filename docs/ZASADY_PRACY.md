@@ -8,7 +8,7 @@ i pełne testy. Opis projektu, struktura repozytorium i praca w Arduino IDE są 
 Ten plik jest źródłem zasad dla repozytorium. Instrukcje projektu w Claude są ich skrótem i odsyłają tutaj; przy
 rozbieżności obowiązuje ten plik, a rozbieżność poprawiamy w obu miejscach.
 
-- `main` = wersja sprawdzona na sprzęcie. Zmiany trafiają do `main` tylko pull requestem z gałęzi wydania (niżej). Scala tylko właściciel repozytorium. Ochronę `main` w ustawieniach GitHuba (wymagany PR i zielone CI) ustawia właściciel; repozytorium jest publiczne, więc GitHub może ją egzekwować także na planie Free.
+- `main` = wersja sprawdzona na sprzęcie. Zmiany trafiają do `main` tylko pull requestem z gałęzi wydania (niżej). Scala tylko właściciel repozytorium. `main` jest chroniona regułą w ustawieniach GitHuba (Settings → Rules → Rulesets, ruleset `main`): zmiany tylko przez pull request, wymagany zielony test CI `host-tests`, zakaz usuwania gałęzi i wymuszonego pusha, bez wyjątków (pusta lista obejść).
 - Zmiany robione w Arduino IDE zapisuj commitem (GitHub Desktop albo VS Code) i wypychaj na gałąź, zanim poprosisz o dalszą pracę nad tym samym plikiem.
 - Przed pracą nad plikiem pobierz najnowszą wersję (`git pull`).
 - Każdy pull request uruchamia testy biblioteki, logiki sterowania i szkiców (GitHub Actions, `.github/workflows/tests.yml`).
