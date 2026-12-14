@@ -127,7 +127,7 @@ Paczki ZIP do instalacji ręcznej: `tools/build_zips.sh` (wynik w `dist/`, poza 
 To README jest źródłem zasad dla repozytorium. Instrukcje projektu w Claude są ich skrótem i odsyłają tutaj; przy
 rozbieżności obowiązuje README, a rozbieżność poprawiamy w obu miejscach.
 
-- `main` = wersja sprawdzona na sprzęcie. Zmiany trafiają do `main` tylko pull requestem z gałęzi wydania (niżej). Scala tylko właściciel repozytorium. Ochrona `main` w ustawieniach GitHuba (wymagany PR i zielone CI) jest po stronie właściciela; w prywatnym repozytorium na planie Free GitHub jej nie egzekwuje, więc obowiązuje sama zasada.
+- `main` = wersja sprawdzona na sprzęcie. Zmiany trafiają do `main` tylko pull requestem z gałęzi wydania (niżej). Scala tylko właściciel repozytorium. Ochronę `main` w ustawieniach GitHuba (wymagany PR i zielone CI) ustawia właściciel; repozytorium jest publiczne, więc GitHub może ją egzekwować także na planie Free.
 - Zmiany robione w Arduino IDE zapisuj commitem (GitHub Desktop albo VS Code) i wypychaj na gałąź, zanim poprosisz o dalszą pracę nad tym samym plikiem.
 - Przed pracą nad plikiem pobierz najnowszą wersję (`git pull`).
 - Każdy pull request uruchamia testy biblioteki, logiki sterowania i szkiców (GitHub Actions, `.github/workflows/tests.yml`).
