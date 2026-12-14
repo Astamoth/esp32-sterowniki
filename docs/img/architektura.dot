@@ -8,7 +8,7 @@ digraph G {
     N [label="Nawadnianie\n10 zaworów"];
     B [label="Basen\ni kolektor słoneczny"];
     C [label="Pompa CO\n+ ekran"];
-    S [label="Poziom szamba\n(w testach)"];
+    S [label="Poziom szamba\nw zbiorniku"];
     CC [label="ControllerCore\nwatchdog · Wi-Fi · OTA · sesja MQTT\ndiscovery HA · autodiagnostyka", shape=box3d, style=filled, fillcolor="#fff4d6", color="#b08a2e"];
   }
   M  [label="Broker MQTT", shape=cylinder, fillcolor="#eeeeee", color="#666666", style=filled];
