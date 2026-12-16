@@ -25,10 +25,15 @@ build() {
   rm -rf "$work"; mkdir -p "$work"
   cp "$dir"/*.h "$dir/$ino" "$work"/ 2>/dev/null || cp "$dir/$ino" "$work"/
   if [ -f "$work/CoDisplay.h" ]; then
-    # Ekran (LovyanGFX) zastapiony atrapa; struktura CoScreen kopiowana z oryginalu.
+    # Ekran (LovyanGFX) zastapiony atrapa; struktura CoScreen kopiowana z oryginalu. Dotyk i stan ekranu nastawy przez
+    # zmienne atrapy (stubs/sketch_extra.cpp), ustawiane i sprawdzane w driver_co.cpp (#101).
     { echo '#pragma once'; echo '#include <stdint.h>'; echo '#include "CoTrend.h"'
+      echo 'extern bool shScreenEditing; extern int32_t shScreenEditTenths;'
       sed -n '/^struct CoScreen {/,/^};/p' "$dir/CoDisplay.h"
-      echo 'class CoDisplay { public: CoDisplay(int, int, int, int, int) {} void begin() {} void update(uint32_t, const CoScreen&) {} };'
+      echo 'bool shTouch(int16_t& x, int16_t& y);   // atrapa dotyku (stubs/sketch_extra.cpp, #101)'
+      echo 'class CoDisplay { public: CoDisplay(int, int, int, int, int, int, int, int) {} void begin(const uint16_t* = nullptr) {}'
+      echo '  bool touchEnabled() const { return true; } bool touch(int16_t& x, int16_t& y) { return shTouch(x, y); }'
+      echo '  void update(uint32_t, const CoScreen& s) { shScreenEditing = s.editing; shScreenEditTenths = s.editTenths; } };'
     } > "$work/CoDisplay.h"
   fi
   echo "== $name: kompilacja =="

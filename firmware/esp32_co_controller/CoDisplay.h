@@ -2,19 +2,23 @@
 // Wyswietlacz ILI9488 480x320 (SPI) przez LovyanGFX (1.1R; od 1.3R ikony statusu w wierszu pieca CO, podzial 1/4 : 3/4): wiersz 1 = temperatura i wilgotnosc z basenu (duze cyfry),
 // wiersz 2 = etykieta (1/4) + cisnienie z basenu (3/4, Font7, do lewej), wiersz 3 = etykieta "piec CO" (1/4) + "{zasilanie} C {nastawa} C" (3/4, Font7) oraz cztery ikony statusu nad nastawa (sterownik, Wi-Fi, MQTT, pompa);
 // ikony i nastawa wyrownane do prawej do konca linii poziomej.
-// Konfiguracja zweryfikowana na plytce (test 3). Dotyk: okablowany, nieobslugiwany (T_CS = HIGH).
-// Wyswietlacz NIE moze wplywac na sterowanie pompa: rysujemy tylko przy zmianie wartosci, najwyzej co 300 ms,
-// a blad inicjalizacji tylko wylacza rysowanie.
+// Konfiguracja zweryfikowana na plytce (test 3).
+// Dotyk XPT2046 (1.6R, #101) na wspolnej magistrali SPI: ekran nastawy (duze cyfry, strzalki w gore i w dol; logika w
+// CoSetpointEdit.h, obszary dotyku z CoTouchLayout). Bez kalibracji (same zera) dotyk jest wylaczony.
+// Wyswietlacz NIE moze wplywac na sterowanie pompa: rysujemy tylko przy zmianie wartosci (ekran glowny najwyzej co 300 ms),
+// a blad inicjalizacji tylko wylacza rysowanie. Nastawe z dotyku zapisuje szkic ta sama sciezka co polecenie z HA.
 #define LGFX_USE_V1
 #include <LovyanGFX.hpp>
 #include "CoIcons.h"
 #include "CoTrend.h"
+#include "CoSetpointEdit.h"
 
 class CoLgfx : public lgfx::LGFX_Device {
   lgfx::Panel_ILI9488 _panel;
   lgfx::Bus_SPI _bus;
+  lgfx::Touch_XPT2046 _touch;
  public:
-  CoLgfx(int sck, int mosi, int dc, int cs, int rst) {
+  CoLgfx(int sck, int mosi, int miso, int dc, int cs, int rst, int tcs, int tirq) {
     {
       auto cfg = _bus.config();
       cfg.spi_host = SPI2_HOST;
@@ -26,7 +30,7 @@ class CoLgfx : public lgfx::LGFX_Device {
       cfg.dma_channel = SPI_DMA_CH_AUTO;
       cfg.pin_sclk = sck;
       cfg.pin_mosi = mosi;
-      cfg.pin_miso = -1;           // wyswietlacz nic nie czyta; MISO zostaje dla dotyku
+      cfg.pin_miso = miso;         // wyswietlacz nic nie czyta (readable = false); MISO czyta dotyk
       cfg.pin_dc = dc;
       _bus.config(cfg);
       _panel.setBus(&_bus);
@@ -48,6 +52,24 @@ class CoLgfx : public lgfx::LGFX_Device {
       cfg.bus_shared = true;       // magistrala wspolna z dotykiem
       _panel.config(cfg);
     }
+    {
+      auto cfg = _touch.config();
+      cfg.x_min = 0;               // zakresy surowe nadpisuje kalibracja (setTouchCalibrate)
+      cfg.x_max = 4095;
+      cfg.y_min = 0;
+      cfg.y_max = 4095;
+      cfg.pin_int = tirq;
+      cfg.bus_shared = true;
+      cfg.offset_rotation = 0;
+      cfg.spi_host = SPI2_HOST;
+      cfg.freq = 1000000;          // XPT2046: do ok. 2,5 MHz
+      cfg.pin_sclk = sck;
+      cfg.pin_mosi = mosi;
+      cfg.pin_miso = miso;
+      cfg.pin_cs = tcs;
+      _touch.config(cfg);
+      _panel.setTouch(&_touch);
+    }
     setPanel(&_panel);
   }
 };
@@ -65,26 +87,29 @@ struct CoScreen {
   bool ctrlOk = true;          // ikona sterownika: zielona = OK, czerwona = problem (self-diagnostyka i flagi aplikacyjne)
   bool wifiOk = false;         // ikona Wi-Fi: niebieska = polaczone, czerwona = brak
   bool mqttOk = false;         // ikona MQTT: niebieska = sesja gotowa, czerwona = brak
+  bool editing = false;        // #101: ekran nastawy zamiast glownego
+  int32_t editTenths = 0;      // wartosc robocza nastawy (0,1 C)
+  bool editCanUp = true, editCanDown = true;   // strzalka przygaszona na granicy zakresu
 };
 
 class CoDisplay {
  public:
-  CoDisplay(int sck, int mosi, int dc, int cs, int rst)
-      : _tft(sck, mosi, dc, cs, rst), _big(&_tft), _press(&_tft), _co(&_tft) {}
+  CoDisplay(int sck, int mosi, int miso, int dc, int cs, int rst, int tcs, int tirq)
+      : _tft(sck, mosi, miso, dc, cs, rst, tcs, tirq), _big(&_tft), _press(&_tft), _co(&_tft) {}
 
-  void begin() {
+  // touchCal: 8 wartosci z calibrateTouch (szkic kalibracji dotyku CO); nullptr albo same zera = dotyk wylaczony.
+  void begin(const uint16_t* touchCal = nullptr) {
     _tft.init();
     _tft.setRotation(1);   // poziomo 480x320
-    _tft.fillScreen(TFT_BLACK);
-    _tft.setTextSize(1);
-    _tft.setFont(kLabelFont);
-    // Etykiety (mala czcionka). Polskie znaki: czcionka ich nie ma, wiec akcent rysujemy sami ('~' = s z kreska, '^' = c z kreska).
-    drawLabel(kLeftX + kBigW / 2, kLabelY, "temperatura", true);
-    drawLabel(kRightX + kBigW / 2, kLabelY, "wilgotno~^", true);
-    drawLabel(20, kPressY + kPressH / 2 - _tft.fontHeight() / 2, "ci~nienie", false);
-    drawLabel(20, kCoY + kCoH / 2 - _tft.fontHeight() / 2, "piec CO", false);
-    _tft.drawFastHLine(kLineX, kLine1Y, kLineW, TFT_DARKGREY);
-    _tft.drawFastHLine(kLineX, kLine2Y, kLineW, TFT_DARKGREY);
+    _touchOk = false;
+    if (touchCal) {
+      for (int i = 0; i < 8; i++) if (touchCal[i]) _touchOk = true;
+      if (_touchOk) {
+        uint16_t cal[8];
+        memcpy(cal, touchCal, sizeof(cal));
+        _tft.setTouchCalibrate(cal);
+      }
+    }
     // Bufory poza ekranem (8 bit): wartosc rysujemy w buforze i wysylamy jednym blokiem (bez mignieca).
     _big.setColorDepth(8);
     _press.setColorDepth(8);
@@ -94,12 +119,30 @@ class CoDisplay {
     _coOk = _co.createSprite(kValW, kRowH) != nullptr;
     _ok = true;
     _lastDraw = 0;
-    _drawn = false;
+    _editShown = false;
+    drawMainStatic();
+  }
+
+  bool touchEnabled() const { return _touchOk; }
+
+  // Jedna probka dotyku (wspolrzedne ekranu po kalibracji). false = brak dotyku albo dotyk wylaczony.
+  bool touch(int16_t& x, int16_t& y) {
+    if (!_ok || !_touchOk) return false;
+    lgfx::touch_point_t tp;
+    if (_tft.getTouch(&tp, 1) == 0) return false;
+    x = tp.x;
+    y = tp.y;
+    return true;
   }
 
   // Kazdy wiersz jest odswiezany tylko, gdy zmienily sie jego dane; najwyzej co 300 ms.
   void update(uint32_t now, const CoScreen& s) {
     if (!_ok) return;
+    if (s.editing != _editShown) {   // zmiana ekranu od razu (bez limitu 300 ms)
+      _editShown = s.editing;
+      if (s.editing) drawEditStatic(); else drawMainStatic();
+    }
+    if (s.editing) { updateEdit(s); return; }
     if (_drawn && now - _lastDraw < 300) return;
     bool tChanged = !_drawn || s.poolTempValid != _l.poolTempValid || (s.poolTempValid && s.poolTempC != _l.poolTempC);
     bool hChanged = !_drawn || s.poolHumValid != _l.poolHumValid || (s.poolHumValid && s.poolHumPct != _l.poolHumPct);
@@ -155,6 +198,9 @@ class CoDisplay {
   static constexpr int kIconGap = 4, kIconTop = 0;
   static constexpr int kIconX = kRightEdge - (4 * kIconPx + 3 * kIconGap);
   static constexpr int kSetpointGap = 6;                          // odstep cyfry nastawy - znak stopnia
+  // Ekran nastawy (#101): cyfry w buforze _big (kBigW x kBigH) Font7 x2 ("40.0" ok. 215 px), przed strzalkami (x od 350).
+  static constexpr int kEditX = 20, kEditY = 112, kEditLabelY = 70, kEditHintY = 236;
+  static constexpr float kEditSize = 2.0f;
   // wskazniki do czcionek (typ GFXfont daje dostep do tabeli glifow)
   const lgfx::GFXfont* kLabelFont = &fonts::FreeSansBold9pt7b;
   const lgfx::GFXfont* kUnitFont = &fonts::FreeSansBold18pt7b;
@@ -237,7 +283,8 @@ class CoDisplay {
     _tft.setFont(kUnitFont);
     return u == Unit::Percent ? _tft.textWidth("%") : 14 + _tft.textWidth("C");
   }
-  void drawUnit(lgfx::LGFX_Sprite& spr, Unit u, int x, int topY) {
+  template <typename Gfx>   // bufor (LGFX_Sprite) albo ekran (ekran nastawy)
+  void drawUnit(Gfx& spr, Unit u, int x, int topY) {
     spr.setTextSize(1);
     spr.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
     if (u == Unit::Hpa) {
@@ -336,9 +383,66 @@ class CoDisplay {
     }
   }
 
+  // Ekran glowny: tlo, etykiety i linie; wartosci dorysuje update() (_drawn = false wymusza wszystkie wiersze).
+  void drawMainStatic() {
+    _tft.fillScreen(TFT_BLACK);
+    _tft.setTextSize(1);
+    _tft.setFont(kLabelFont);
+    // Etykiety (mala czcionka). Polskie znaki: czcionka ich nie ma, wiec akcent rysujemy sami ('~' = s z kreska, '^' = c z kreska).
+    drawLabel(kLeftX + kBigW / 2, kLabelY, "temperatura", true);
+    drawLabel(kRightX + kBigW / 2, kLabelY, "wilgotno~^", true);
+    drawLabel(20, kPressY + kPressH / 2 - _tft.fontHeight() / 2, "ci~nienie", false);
+    drawLabel(20, kCoY + kCoH / 2 - _tft.fontHeight() / 2, "piec CO", false);
+    _tft.drawFastHLine(kLineX, kLine1Y, kLineW, TFT_DARKGREY);
+    _tft.drawFastHLine(kLineX, kLine2Y, kLineW, TFT_DARKGREY);
+    _drawn = false;
+  }
+
+  // Ekran nastawy (#101): po lewej nastawa duzymi cyframi (bufor _big, cyfry Font7 maja stala szerokosc, a nastawa
+  // zawsze ma postac "dd.d"), po prawej strzalki z CoTouchLayout. Jednostka rysowana raz, cyfry i strzalki przy zmianie.
+  void drawEditStatic() {
+    _tft.fillScreen(TFT_BLACK);
+    drawLabel(kEditX + kBigW / 2, kEditLabelY, "nastawa pieca CO", true);
+    drawLabel(kEditX + kBigW / 2, kEditHintY, "zapis automatyczny", true);
+    int top = 0;
+    if (_bigOk) top = measure(_big, "8", kEditSize).minY;
+    drawUnit(_tft, Unit::DegC, kEditX + kBigW + kUnitGap, kEditY + top);
+    _editDrawn = false;
+  }
+
+  void updateEdit(const CoScreen& s) {
+    if (_editDrawn && s.editTenths == _e.editTenths && s.editCanUp == _e.editCanUp && s.editCanDown == _e.editCanDown) return;
+    _editDrawn = true;
+    _e = s;
+    if (_bigOk) {
+      char b[12];
+      tenthsText(b, sizeof(b), true, s.editTenths);
+      Ext e = measure(_big, b, kEditSize);
+      _big.fillSprite(TFT_BLACK);
+      _big.setFont(&fonts::Font7);
+      _big.setTextSize(kEditSize);
+      _big.setTextColor(TFT_WHITE, TFT_BLACK);
+      _big.drawString(b, kBigW - 4 - e.maxX, 0);   // do prawej: cyfry tuz przed jednostka
+      _big.pushSprite(kEditX, kEditY);
+    }
+    drawArrow(CoTouchLayout::kEditUp, true, s.editCanUp);
+    drawArrow(CoTouchLayout::kEditDown, false, s.editCanDown);
+  }
+
+  void drawArrow(const CoRect& r, bool up, bool enabled) {
+    uint16_t c = enabled ? TFT_WHITE : TFT_DARKGREY;
+    _tft.fillRect(r.x, r.y, r.w, r.h, TFT_BLACK);
+    _tft.drawRoundRect(r.x, r.y, r.w, r.h, 12, c);
+    _tft.drawRoundRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 11, c);
+    int cx = r.x + r.w / 2, cy = r.y + r.h / 2, hw = r.w / 3, hh = r.h / 4;
+    if (up) _tft.fillTriangle(cx, cy - hh, cx - hw, cy + hh, cx + hw, cy + hh, c);
+    else _tft.fillTriangle(cx, cy + hh, cx - hw, cy - hh, cx + hw, cy - hh, c);
+  }
+
   CoLgfx _tft;
   lgfx::LGFX_Sprite _big, _press, _co;
   bool _ok = false, _bigOk = false, _pressOk = false, _coOk = false, _drawn = false;
+  bool _touchOk = false, _editShown = false, _editDrawn = false;
   uint32_t _lastDraw = 0;
-  CoScreen _l;
+  CoScreen _l, _e;
 };

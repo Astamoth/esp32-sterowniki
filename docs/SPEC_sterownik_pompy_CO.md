@@ -15,7 +15,7 @@ Status: **ustalenia zatwierdzone przez użytkownika; do potwierdzenia tylko przy
 ## 2. Logika sterowania (autonomiczna, niezależna od Wi-Fi, MQTT i HA)
 
 Parametry w firmware (nie edytowalne z HA): histereza 2 K, minimalny czas pracy 60 s, alarm przegrzania 80 °C.
-Jedyna nastawa użytkownika: temperatura załączania (domyślnie 30 °C), zapisywana w pamięci stałej (NVS).
+Jedyna nastawa użytkownika: temperatura załączania (domyślnie 30 °C), zapisywana w pamięci stałej (NVS); zmieniana z HA albo z dotyku ekranu (od 1.6R).
 
 Kolejność reguł (pierwsza spełniona wygrywa), z podanym powodem pracy:
 
@@ -71,9 +71,10 @@ Piny: przekaźnik GPIO0, DS18B20 GPIO2 (według zdjęcia nadruku płytki). Brak 
 
 - Moduł: 3,5" TFT SPI 480×320, ILI9488, z dotykiem (XPT2046) i czytnikiem SD (SD nieużywany).
 - **Biblioteka: LovyanGFX** (wybór użytkownika). Przed wdrożeniem trzeba sprawdzić próbną kompilacją, że działa z ESP32-C6 i Arduino-ESP32 3.x (TFT_eSPI nie kompiluje się na C6).
-- **Zakres tej iteracji (zatwierdzony):** uruchomienie wyświetlacza i pokazanie **temperatury z czujnika (zasilanie) oraz aktualnej nastawy** (statyczne odczyty, odświeżane tylko po zmianie). Stanu pompy na ekranie nie pokazujemy. **Bez dotyku** (okablowanie gotowe, oprogramowanie nie korzysta).
+- **Zakres tej iteracji (zatwierdzony):** uruchomienie wyświetlacza i pokazanie **temperatury z czujnika (zasilanie) oraz aktualnej nastawy** (statyczne odczyty, odświeżane tylko po zmianie). Stanu pompy na ekranie nie pokazujemy. **Bez dotyku** (okablowanie gotowe; dotyk od 1.6R, niżej).
 - **Kolejna iteracja (plan):** dodatkowo odczyty ze sterownika basenowego (temperatura, wilgotność, ciśnienie) przez subskrypcję jego tematów MQTT. Wymaga w bibliotece subskrypcji tematów zewnętrznych i obsługi „brak danych” (zob. B-32).
 - **Podświetlenie:** sterowane czujnikiem obecności LD2410B (#54) od samego startu (#89): po restarcie bez ruchu gaśnie po 5 s, przy obecności świeci i gaśnie 5 s po zgaśnięciu wyjścia czujnika (LD2410B sam trzyma je ok. 5 s po ruchu, więc razem ok. 10 s). Przełącznik HA „Podświetlenie ekranu CO” (`co/podswietlenie`): ON = świeci zawsze, OFF = według czujnika; po restarcie zawsze OFF. Awarii czujnika nie da się wykryć (#78): obejście to przełącznik ON.
+- **Dotyk (1.6R, #101):** dotknięcie nastawy (prawa część wiersza „piec CO”, z ikonami) otwiera ekran nastawy: nastawa dużymi cyframi i strzałki w górę i w dół (krok `SETPOINT_STEP`, domyślnie 0,5 °C, zakres 20–40 °C, przytrzymanie powtarza). Strzałki zmieniają tylko wartość roboczą. Po 10 s bez dotyku (`SETPOINT_EDIT_TIMEOUT_MS`) nastawa jest zapisywana tą samą ścieżką co z HA (publikacja `co/nastawa`, zapis do NVS po kolejnych 10 s) i wraca ekran główny; bez zmiany wartości nic nie jest zapisywane. Bez przycisku „Anuluj” (wycofanie strzałkami). Przy wygaszonym podświetleniu dotyk tylko budzi ekran; nacisk i otwarty ekran nastawy liczą się jak obecność. Nacisk dłuższy niż 20 s (zawieszony dotyk) zamyka ekran bez zapisu. Kalibracja jednorazowa szkicem `firmware/esp32_co_touch_calibration` (stałe `TOUCH_CALIBRATION`); bez kalibracji dotyk jest wyłączony. Dotyk zmienia wyłącznie nastawę, na równi z HA.
 - Wyświetlacz nie może wpływać na sterowanie pompą: rysowanie nieblokujące dłużej niż próg pętli, błąd wyświetlacza nie zatrzymuje logiki.
 - Okablowanie **kompletne, razem z dotykiem** (decyzja użytkownika), aby później nie przerabiać:
 
@@ -90,7 +91,7 @@ Piny: przekaźnik GPIO0, DS18B20 GPIO2 (według zdjęcia nadruku płytki). Brak 
 | T_IRQ | GPIO11 |
 | VCC / GND | 5V / GND |
 
-  (Czujnik powrotu na ekranie nie jest pokazywany: decyzja użytkownika.) SD_* niepodłączone. W oprogramowaniu GPIO10 (T_CS) ustawiamy na HIGH od startu, żeby kontroler dotyku nie był aktywny na wspólnej magistrali, mimo że dotyku jeszcze nie obsługujemy.
+  (Czujnik powrotu na ekranie nie jest pokazywany: decyzja użytkownika.) SD_* niepodłączone. W oprogramowaniu GPIO10 (T_CS) ustawiamy na HIGH od startu, żeby kontroler dotyku nie był aktywny na wspólnej magistrali przed inicjalizacją ekranu; od 1.6R (#101) dotyk obsługuje LovyanGFX (MISO GPIO20, odczyt tylko przy T_IRQ = LOW).
 
 ## 7. Czujnik powrotu (zatwierdzony zakres)
 

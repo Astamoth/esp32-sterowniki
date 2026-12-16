@@ -1,5 +1,5 @@
 // =====================================================
-// ESP32-C6 CO CONTROLLER 1.5R  (sterownik pompy obiegowej CO, kuchnia kaflowa z plaszczem wodnym)
+// ESP32-C6 CO CONTROLLER 1.6R  (sterownik pompy obiegowej CO, kuchnia kaflowa z plaszczem wodnym)
 // =====================================================
 // Plytka: nanoESP32-C6 v1.0. Biblioteki: ControllerCore 1.7.0, PubSubClient, LovyanGFX 1.3.0.
 // Arduino IDE (Narzedzia): Plytka "ESP32C6 Dev Module", USB CDC On Boot: Enabled,
@@ -7,6 +7,9 @@
 //   bo firmware z LovyanGFX i Wi-Fi jest wiekszy od domyslnej partycji.
 // Wymaga biblioteki CcSecrets (wspolny plik z haslami: Dokumenty/Arduino/libraries/CcSecrets/src/CcSecrets.h).
 //
+// 1.6R (#101): dotyk (XPT2046): dotkniecie nastawy na ekranie otwiera ekran nastawy (duze cyfry, strzalki w gore i w dol,
+//   krok SETPOINT_STEP); po SETPOINT_EDIT_TIMEOUT_MS bez dotyku zapis ta sama sciezka co polecenie z HA i powrot. Przy wygaszonym
+//   ekranie dotyk tylko budzi. Wymaga kalibracji (TOUCH_CALIBRATION ze szkicu firmware/esp32_co_touch_calibration).
 // 1.5R (#89): podswietlenie od startu wg czujnika obecnosci (bez stanu "wlaczone do pierwszego impulsu": po restarcie bez ruchu
 //   gasnie po BACKLIGHT_OFF_DELAY_MS, skroconym z 10 s do 5 s); przelacznik HA "Podswietlenie ekranu CO" (co/podswietlenie):
 //   ON = swieci zawsze, po restarcie OFF.
@@ -54,9 +57,10 @@
 #include "CoPumpLogic.h"
 #include "CoTrend.h"
 #include "CoPresence.h"
+#include "CoSetpointEdit.h"
 #include "CoDisplay.h"
 
-constexpr const char* FW_VERSION = "1.5R";
+constexpr const char* FW_VERSION = "1.6R";
 
 // WEAK_WIFI: prog RSSI z ControllerCore (domyslnie -80 dBm od 1.7.0, CcSelfDiagConfig::weakRssiDbm); szkic go nie ustawia.
 
@@ -81,13 +85,15 @@ const char* MQTT_CLIENT_ID = "ESP32_CO";
 // ---------------- GPIO (nanoESP32-C6) ----------------
 constexpr uint8_t RELAY_PIN   = 0;    // HIGH = pompa ON (styk NO: reset/brak zasilania = OFF)
 constexpr uint8_t ONE_WIRE_PIN = 2;   // DS18B20
-constexpr uint8_t TFT_SCK = 21, TFT_MOSI = 19, TFT_CS = 18, TFT_DC = 22, TFT_RST = 23;
+constexpr uint8_t TFT_SCK = 21, TFT_MOSI = 19, TFT_MISO = 20, TFT_CS = 18, TFT_DC = 22, TFT_RST = 23;   // MISO: tylko dotyk
 constexpr uint8_t TFT_LED = 1;        // podswietlenie (wprost na wyprowadzenie LED wyswietlacza); HIGH = wlaczone
 constexpr uint8_t PRESENCE_PIN = 6;   // LD2410B, wyjscie OUT (3,3 V, HIGH = obecnosc); pin 1 sensora (ticket #54)
 constexpr uint32_t BACKLIGHT_OFF_DELAY_MS = 5000UL;    // brak obecnosci przez tyle = podswietlenie wylaczone; LD2410B sam
                                                        // trzyma OUT ok. 5 s po ruchu, wiec efektywnie ok. 10 s (#89)
-constexpr uint8_t TFT_T_CS = 10;      // dotyk nieaktywny: HIGH
-constexpr uint8_t TFT_T_IRQ = 11;
+constexpr uint8_t TFT_T_CS = 10;      // dotyk XPT2046 (#101); do inicjalizacji ekranu HIGH (nieaktywny na wspolnej magistrali)
+constexpr uint8_t TFT_T_IRQ = 11;     // LOW = nacisk (odczyt panelu tylko wtedy)
+// Kalibracja dotyku (#101): 8 wartosci wypisanych przez szkic firmware/esp32_co_touch_calibration. Same zera = dotyk wylaczony.
+const uint16_t TOUCH_CALIBRATION[8] = {0, 0, 0, 0, 0, 0, 0, 0};
 
 // ---------------- KLUCZE ENCJI (1.4R, #63): stan co/<klucz>, polecenie co/<klucz>/set ----------------
 const char* K_MANUAL   = "pompa_reczne";      // switch (polecenie ON/OFF)
@@ -114,6 +120,8 @@ constexpr uint32_t PUMP_PUBLISH_MS = 60000UL;                  // cykliczna publ
 constexpr uint32_t SUPPLY_RESCAN_MS = 30000UL;                 // ponawianie przypisania czujnika zasilania
 constexpr uint32_t SERVICE_RESTART_DELAY_MS = 1000UL;          // #73: restart po poleceniu czujnik_zasilania (odpowiedz konsoli zdazy wyjsc)
 constexpr int32_t SETPOINT_DEFAULT = 300, SETPOINT_MIN = 200, SETPOINT_MAX = 400;   // 0,1 C
+constexpr int32_t SETPOINT_STEP = 5;                           // #101: krok strzalek na ekranie nastawy (0,1 C)
+constexpr uint32_t SETPOINT_EDIT_TIMEOUT_MS = 10000UL;         // #101: tyle bez dotyku = zapis nastawy i powrot do ekranu glownego
 
 // Progi self-diagnostyki (poczatkowe dla C6; po kilku dniach dostroj do wykresow heap z HA).
 
@@ -128,7 +136,8 @@ CcCounter idleCounter;
 CcOneWireGpio bus;
 CcDs18b20 ds;
 CoPumpLogic logic;
-CoDisplay display(TFT_SCK, TFT_MOSI, TFT_DC, TFT_CS, TFT_RST);
+CoDisplay display(TFT_SCK, TFT_MOSI, TFT_MISO, TFT_DC, TFT_CS, TFT_RST, TFT_T_CS, TFT_T_IRQ);
+SetpointEdit setpointEdit;      // #101: ekran nastawy z dotyku
 
 // Dioda RGB na plytce (WS2812): czerwony = "Problem sterownika", niebieski = brak Wi-Fi lub sesji MQTT, zielony = wszystko OK.
 // Niska jasnosc (nie razi w pomieszczeniu). Zapis tylko przy zmianie stanu. Nie wplywa na sterowanie pompa.
@@ -494,15 +503,37 @@ void executeBool(uint8_t index, bool on) {
   }
 }
 
+// Jedna sciezka zmiany nastawy dla HA i dotyku (#101): zakres sprawdza CcSettings, zapis do NVS po opoznieniu, publikacja zawsze
+// (potwierdza przyjeta wartosc albo cofa suwak w HA; bez sesji MQTT stan wyjdzie przy synchronizacji).
+void applySetpoint(int32_t tenths, const char* source) {
+  if (settings.set((uint8_t)kSetpoint, tenths, millis())) {
+    CC_LOG("[NASTAWA] %s: %ld.%ld C\n", source, (long)(tenths / 10), (long)(tenths % 10));
+  } else {
+    CC_LOG("[NASTAWA] %s: odrzucono wartosc poza zakresem %ld (0,1 C)\n", source, (long)tenths);
+  }
+  pubSetpoint();
+}
+
 void executeNumber(uint8_t index, float value) {
   if ((int)index != cmdSetpoint) return;   // nastawa
-  long tenths = lroundf(value * 10.0f);
-  if (settings.set((uint8_t)kSetpoint, (int32_t)tenths, millis())) {
-    CC_LOG("[NASTAWA] %ld.%ld C\n", tenths / 10, tenths % 10);
-  } else {
-    CC_LOG("[NASTAWA] Odrzucono wartosc poza zakresem %.2f\n", (double)value);
+  applySetpoint((int32_t)lroundf(value * 10.0f), "HA");
+}
+
+// Dotyk (#101): jedna probka na obieg. Ekran nastawy zmienia tylko wartosc robocza; nastawe zapisuje applySetpoint().
+// Odczyt panelu tylko przy T_IRQ = LOW (bez nacisku magistrala SPI zostaje dla ekranu).
+void touchStep(uint32_t now) {
+  int16_t x = 0, y = 0;
+  bool touched = digitalRead(TFT_T_IRQ) == LOW && display.touch(x, y);
+  CoEditEvent ev = setpointEdit.update(now, touched, x, y, backlightOn, settings.get((uint8_t)kSetpoint));
+  switch (ev) {
+    case CoEditEvent::Wake:   CC_LOG("[DOTYK] Wybudzenie ekranu (x=%d y=%d)\n", x, y); break;
+    case CoEditEvent::Opened: CC_LOG("[DOTYK] Ekran nastawy (x=%d y=%d)\n", x, y); break;
+    case CoEditEvent::Commit: applySetpoint(setpointEdit.value(), "dotyk"); break;
+    case CoEditEvent::Closed: CC_LOG("[DOTYK] Ekran nastawy zamkniety bez zmiany\n"); break;
+    case CoEditEvent::Stuck:  CC_LOG("[DOTYK] Nacisk dluzszy niz %lu s: edycja bez zapisu, dotyk ignorowany do puszczenia\n",
+                                     (unsigned long)(setpointEdit.stuckMs / 1000UL)); break;
+    default: break;
   }
-  pubSetpoint();   // zawsze: potwierdza przyjeta wartosc albo cofa suwak w HA
 }
 
 void onSessionReady() {   // diagnostyke HA publikuje CcApp
@@ -547,7 +578,7 @@ void logDiagnostics() {
 // SETUP / LOOP
 // =====================================================
 void setup() {
-  // Stan bezpieczny PIERWSZY: pompa OFF, dotyk nieaktywny, podswietlenie wlaczone (bez obecnosci gasnie po BACKLIGHT_OFF_DELAY_MS, #89).
+  // Stan bezpieczny PIERWSZY: pompa OFF, dotyk nieaktywny do inicjalizacji ekranu, podswietlenie wlaczone (bez obecnosci gasnie po BACKLIGHT_OFF_DELAY_MS, #89).
   pinMode(RELAY_PIN, OUTPUT);
   digitalWrite(RELAY_PIN, LOW);
   pinMode(TFT_T_CS, OUTPUT);
@@ -597,7 +628,12 @@ void setup() {
   ccWatchdog.feed();
 
   logic.begin(CoLogicParams(), idleCounter.get(), millis());
-  display.begin();   // blad wyswietlacza nie moze zatrzymac sterowania
+  display.begin(TOUCH_CALIBRATION);   // blad wyswietlacza nie moze zatrzymac sterowania
+  setpointEdit.stepTenths = SETPOINT_STEP;
+  setpointEdit.minTenths = SETPOINT_MIN;
+  setpointEdit.maxTenths = SETPOINT_MAX;
+  setpointEdit.timeoutMs = SETPOINT_EDIT_TIMEOUT_MS;
+  CC_LOG("[START] Dotyk: %s\n", display.touchEnabled() ? "wlaczony" : "wylaczony (brak kalibracji TOUCH_CALIBRATION)");
   ccWatchdog.feed();
 
   // Moduly ControllerCore: Wi-Fi, OTA, self-diagnostyka, diagnostyka, discovery, sesja MQTT, konsola.
@@ -645,6 +681,7 @@ void loop() {
   settings.loop(now);
   idleCounter.loop(now);
 
+  touchStep(now);   // #101: ekran nastawy (podswietlenie sprzed tej probki: dotyk przy wygaszonym ekranie tylko budzi)
   {
     CoScreen sc;
     sc.poolTempValid = poolTemp.valid(now);   sc.poolTempC = (int32_t)lroundf(poolTemp.value());
@@ -658,11 +695,17 @@ void loop() {
     sc.ctrlOk = !selfDiag.active();   // czerwona ikona przy kazdym problemie (self-diagnostyka, SENSOR_FAIL, OVERHEAT)
     sc.wifiOk = wifi.connected();
     sc.mqttOk = mqtt.ready();
+    sc.editing = setpointEdit.editing();
+    sc.editTenths = setpointEdit.value();
+    sc.editCanUp = setpointEdit.canUp();
+    sc.editCanDown = setpointEdit.canDown();
     display.update(now, sc);
   }
   updateStatusLed();
   {   // podswietlenie wg obecnosci albo stale (#54, #89); nie wplywa na sterowanie pompa
-    bool on = presence.update(now, digitalRead(PRESENCE_PIN) == HIGH, backlightForced);
+    // #101: nacisk i otwarty ekran nastawy licza sie jak obecnosc (ekran nie gasnie w trakcie edycji; dotyk budzi)
+    bool touchActive = setpointEdit.pressed() || setpointEdit.editing();
+    bool on = presence.update(now, digitalRead(PRESENCE_PIN) == HIGH || touchActive, backlightForced);
     if (on != backlightOn) {
       backlightOn = on;
       digitalWrite(TFT_LED, on ? HIGH : LOW);

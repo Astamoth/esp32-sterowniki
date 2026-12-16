@@ -1,13 +1,28 @@
 // Scenariusze sterownika CO na komputerze (#72): brak czujnika zasilania = pompa ON (SENSOR_FAIL) takze bez Wi-Fi i MQTT,
 // nastawa spoza zakresu odrzucona, zapis nastawy do NVS dopiero po opoznieniu (#71), reczne wlaczenie,
-// podswietlenie od startu wg czujnika obecnosci i przelacznik "Podswietlenie ekranu CO" (#89).
+// podswietlenie od startu wg czujnika obecnosci i przelacznik "Podswietlenie ekranu CO" (#89), zmiana nastawy z dotyku
+// (#101: budzenie, zapis po 10 s ta sama sciezka co HA, zawieszony nacisk).
 // Atrapa 1-Wire nie ma czujnikow (brak impulsu obecnosci), wiec sterownik widzi awarie czujnika zasilania.
 #include "sh_common.h"
 #include <Preferences.h>
 
+extern bool g_touchDown;                     // atrapa dotyku (stubs/sketch_extra.cpp)
+extern int16_t g_touchX, g_touchY;
+extern bool shScreenEditing;                 // stan atrapy ekranu (CoScreen z ostatniego update())
+extern int32_t shScreenEditTenths;
+
 static const int RELAY = 0;   // RELAY_PIN w szkicu CO, HIGH = pompa ON
 static const int TFT_LED = 1;    // podswietlenie, HIGH = wlaczone
 static const int PRESENCE = 6;   // LD2410B OUT, HIGH = obecnosc
+static const int T_IRQ = 11;     // XPT2046 IRQ, LOW = nacisk
+
+// Nacisk w punkcie (x, y) przez ms, potem puszczenie i 200 ms bez dotyku.
+static void shPress(int16_t x, int16_t y, uint32_t ms) {
+  g_touchX = x; g_touchY = y; g_touchDown = true; g_pinLevel[T_IRQ] = LOW;
+  shRunMs(ms);
+  g_touchDown = false; g_pinLevel[T_IRQ] = HIGH;
+  shRunMs(200);
+}
 
 int main() {
   shTimeInit();
@@ -58,6 +73,36 @@ int main() {
   SH_CHECK(shLast("co/nastawa") == "26.0", "nastawa 99 przyjeta");
   shDeliver("co/nastawa/set", "2,5"); shDeliver("co/nastawa/set", "nan"); shRunMs(500);
   SH_CHECK(app.mqtt.droppedCount() == dropped + 2, "bledne liczby nie odrzucone");
+
+  // #101: dotyk. Ekran wygaszony (bez obecnosci): pierwszy nacisk tylko budzi, niczego nie zmienia.
+  g_pinLevel[T_IRQ] = HIGH;
+  SH_CHECK(g_pinLevel[TFT_LED] == LOW, "dotyk: ekran nie byl wygaszony przed testem");
+  shPress(400, 280, 300);
+  SH_CHECK(g_pinLevel[TFT_LED] == HIGH, "dotyk przy wygaszonym ekranie nie zapalil podswietlenia");
+  SH_CHECK(!shScreenEditing, "dotyk przy wygaszonym ekranie otworzyl ekran nastawy");
+  // nacisk na nastawe: ekran nastawy od biezacej wartosci; strzalki zmieniaja tylko wartosc robocza
+  shPress(400, 280, 150);
+  SH_CHECK(shScreenEditing && shScreenEditTenths == 260, "dotyk nastawy nie otworzyl ekranu nastawy od 26.0");
+  shPress(410, 80, 150); shPress(410, 80, 150);
+  SH_CHECK(shScreenEditTenths == 270, "strzalka w gore nie zmienila wartosci o 2 x 0,5 C");
+  SH_CHECK(shLast("co/nastawa") == "26.0", "wartosc robocza zmienila nastawe przed zapisem");
+  writes = Preferences::writes;
+  shRunMs(8000);
+  SH_CHECK(shScreenEditing && g_pinLevel[TFT_LED] == HIGH, "ekran nastawy zamkniety albo wygaszony przed 10 s");
+  shRunMs(2500);
+  SH_CHECK(!shScreenEditing, "ekran nastawy nie zamkniety po 10 s bez dotyku");
+  SH_CHECK(shLast("co/nastawa") == "27.0", "nastawa z dotyku nie zapisana i nie opublikowana (27.0)");
+  shRunMs(11000);
+  SH_CHECK(Preferences::writes == writes + 1 && Preferences::db["co/on_temp"] == 270, "nastawa z dotyku nie zapisana do NVS po 10 s");
+  // zawieszony nacisk na strzalce: edycja bez zapisu (ekran znow wygaszony: najpierw budzenie)
+  SH_CHECK(g_pinLevel[TFT_LED] == LOW, "podswietlenie nie zgaslo po zamknieciu ekranu nastawy");
+  shPress(400, 280, 150); shPress(400, 280, 150); shPress(410, 230, 150);
+  SH_CHECK(shScreenEditing && shScreenEditTenths == 265, "strzalka w dol nie zmienila wartosci");
+  shPress(410, 230, 25000);
+  SH_CHECK(!shScreenEditing, "zawieszony nacisk nie zamknal ekranu nastawy");
+  shRunMs(11000);
+  SH_CHECK(shLast("co/nastawa") == "27.0", "zawieszony nacisk zmienil nastawe");
+  SH_CHECK(g_pinLevel[RELAY] == HIGH, "dotyk zmienil stan pompy");
 
   // reczne wlaczenie: stan potwierdzony; awaria czujnika ma pierwszenstwo jako powod
   shDeliver("co/pompa_reczne/set", "ON"); shRunMs(500);

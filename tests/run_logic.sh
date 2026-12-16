@@ -14,6 +14,7 @@ run() {  # run <katalog szkicu> <plik testu>
 run esp32_co_controller tests/co_pump_logic/test_CoPumpLogic.cpp
 run esp32_co_controller tests/co_pump_logic/test_CoTrend.cpp
 run esp32_co_controller tests/co_pump_logic/test_CoPresence.cpp
+run esp32_co_controller tests/co_pump_logic/test_CoSetpointEdit.cpp
 run esp32_pool_controller tests/pool_solar_logic/test_PoolSolarLogic.cpp
 run esp32_szambo_controller tests/szambo_level/test_SzamboLevel.cpp
 echo "Testy logiki: OK"
