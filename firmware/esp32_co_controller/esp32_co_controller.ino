@@ -10,6 +10,7 @@
 // 1.6R (#101): dotyk (XPT2046): dotkniecie nastawy na ekranie otwiera ekran nastawy (duze cyfry, strzalki w gore i w dol,
 //   krok SETPOINT_STEP); po SETPOINT_EDIT_TIMEOUT_MS bez dotyku zapis ta sama sciezka co polecenie z HA i powrot. Przy wygaszonym
 //   ekranie dotyk tylko budzi. Wymaga kalibracji (TOUCH_CALIBRATION ze szkicu firmware/esp32_co_touch_calibration).
+// 1.6R (#96): koniec OTA zapisuje zmieniona nastawe do NVS od razu (zmiana sprzed < 10 s nie przepada przy restarcie).
 // 1.5R (#89): podswietlenie od startu wg czujnika obecnosci (bez stanu "wlaczone do pierwszego impulsu": po restarcie bez ruchu
 //   gasnie po BACKLIGHT_OFF_DELAY_MS, skroconym z 10 s do 5 s); przelacznik HA "Podswietlenie ekranu CO" (co/podswietlenie):
 //   ON = swieci zawsze, po restarcie OFF.
@@ -653,6 +654,7 @@ void setup() {
   mqtt.onExecute(executeBool);
   mqtt.onExecuteNumber(executeNumber);
   mqtt.onSync(syncStates);
+  app.ota.onEnd([]() { settings.flush(); });   // #96: zmiana nastawy sprzed < 10 s nie przepada przy restarcie po OTA
   app.onDiscovery(publishDiscovery);
   app.onSessionReady(onSessionReady);
   app.onDiagnosticsLog(logDiagnostics);

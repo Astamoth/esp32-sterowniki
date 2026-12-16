@@ -1,10 +1,11 @@
 // Scenariusze sterownika CO na komputerze (#72): brak czujnika zasilania = pompa ON (SENSOR_FAIL) takze bez Wi-Fi i MQTT,
 // nastawa spoza zakresu odrzucona, zapis nastawy do NVS dopiero po opoznieniu (#71), reczne wlaczenie,
 // podswietlenie od startu wg czujnika obecnosci i przelacznik "Podswietlenie ekranu CO" (#89), zmiana nastawy z dotyku
-// (#101: budzenie, zapis po 10 s ta sama sciezka co HA, zawieszony nacisk).
+// (#101: budzenie, zapis po 10 s ta sama sciezka co HA, zawieszony nacisk), zapis nastawy na koncu OTA (#96).
 // Atrapa 1-Wire nie ma czujnikow (brak impulsu obecnosci), wiec sterownik widzi awarie czujnika zasilania.
 #include "sh_common.h"
 #include <Preferences.h>
+#include "ArduinoOTA.h"
 
 extern bool g_touchDown;                     // atrapa dotyku (stubs/sketch_extra.cpp)
 extern int16_t g_touchX, g_touchY;
@@ -103,6 +104,13 @@ int main() {
   shRunMs(11000);
   SH_CHECK(shLast("co/nastawa") == "27.0", "zawieszony nacisk zmienil nastawe");
   SH_CHECK(g_pinLevel[RELAY] == HIGH, "dotyk zmienil stan pompy");
+
+  // #96: koniec OTA zapisuje zmiane nastawy do NVS od razu (restart po OTA przed uplywem 10 s)
+  shDeliver("co/nastawa/set", "28.5"); shRunMs(500);
+  SH_CHECK(Preferences::db["co/on_temp"] == 270, "nastawa zapisana do NVS przed koncem OTA i przed 10 s");
+  SH_CHECK((bool)ArduinoOTA.endCb, "brak obslugi konca OTA (#96)");
+  if (ArduinoOTA.endCb) ArduinoOTA.endCb();
+  SH_CHECK(Preferences::db["co/on_temp"] == 285, "koniec OTA nie zapisal nastawy do NVS (#96)");
 
   // reczne wlaczenie: stan potwierdzony; awaria czujnika ma pierwszenstwo jako powod
   shDeliver("co/pompa_reczne/set", "ON"); shRunMs(500);

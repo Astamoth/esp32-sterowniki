@@ -15,7 +15,7 @@ Status: **ustalenia zatwierdzone przez użytkownika; do potwierdzenia tylko przy
 ## 2. Logika sterowania (autonomiczna, niezależna od Wi-Fi, MQTT i HA)
 
 Parametry w firmware (nie edytowalne z HA): histereza 2 K, minimalny czas pracy 60 s, alarm przegrzania 80 °C.
-Jedyna nastawa użytkownika: temperatura załączania (domyślnie 30 °C), zapisywana w pamięci stałej (NVS); zmieniana z HA albo z dotyku ekranu (od 1.6R).
+Jedyna nastawa użytkownika: temperatura załączania (domyślnie 30 °C), zapisywana w pamięci stałej (NVS); zmieniana z HA albo z dotyku ekranu (od 1.6R). Koniec aktualizacji OTA zapisuje oczekującą zmianę od razu (#96).
 
 Kolejność reguł (pierwsza spełniona wygrywa), z podanym powodem pracy:
 
