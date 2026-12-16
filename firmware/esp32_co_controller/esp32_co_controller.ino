@@ -123,6 +123,11 @@ constexpr uint32_t SERVICE_RESTART_DELAY_MS = 1000UL;          // #73: restart p
 constexpr int32_t SETPOINT_DEFAULT = 300, SETPOINT_MIN = 200, SETPOINT_MAX = 400;   // 0,1 C
 constexpr int32_t SETPOINT_STEP = 5;                           // #101: krok strzalek na ekranie nastawy (0,1 C)
 constexpr uint32_t SETPOINT_EDIT_TIMEOUT_MS = 10000UL;         // #101: tyle bez dotyku = zapis nastawy i powrot do ekranu glownego
+constexpr uint32_t SETPOINT_REPEAT_DELAY_MS = 600UL;           // #101: przytrzymanie strzalki: pierwsze powtorzenie po tylu ms
+constexpr uint32_t SETPOINT_REPEAT_MS = 250UL;                 //        kolejne co tyle ms
+constexpr uint32_t TOUCH_STUCK_MS = 20000UL;                   // #101: nacisk dluzszy = zawieszony dotyk (ignorowany do puszczenia)
+constexpr uint8_t TOUCH_PRESS_SAMPLES = 3;                     // #101: tyle kolejnych probek z dotykiem = nacisk (odpornosc na zaklocenia)
+constexpr uint8_t TOUCH_RELEASE_SAMPLES = 3;                   //        tyle kolejnych probek bez dotyku = puszczenie
 
 // Progi self-diagnostyki (poczatkowe dla C6; po kilku dniach dostroj do wykresow heap z HA).
 
@@ -531,7 +536,7 @@ void touchStep(uint32_t now) {
     case CoEditEvent::Opened: CC_LOG("[DOTYK] Ekran nastawy (x=%d y=%d)\n", x, y); break;
     case CoEditEvent::Commit: applySetpoint(setpointEdit.value(), "dotyk"); break;
     case CoEditEvent::Closed: CC_LOG("[DOTYK] Ekran nastawy zamkniety bez zmiany\n"); break;
-    case CoEditEvent::Stuck:  CC_LOG("[DOTYK] Nacisk dluzszy niz %lu s: edycja bez zapisu, dotyk ignorowany do puszczenia\n",
+    case CoEditEvent::Stuck:  CC_LOG("[DOTYK] Nacisk dluzszy niz %lu s: ekran nastawy zamkniety bez zapisu, dotyk ignorowany do puszczenia\n",
                                      (unsigned long)(setpointEdit.stuckMs / 1000UL)); break;
     default: break;
   }
@@ -634,6 +639,11 @@ void setup() {
   setpointEdit.minTenths = SETPOINT_MIN;
   setpointEdit.maxTenths = SETPOINT_MAX;
   setpointEdit.timeoutMs = SETPOINT_EDIT_TIMEOUT_MS;
+  setpointEdit.repeatDelayMs = SETPOINT_REPEAT_DELAY_MS;
+  setpointEdit.repeatMs = SETPOINT_REPEAT_MS;
+  setpointEdit.stuckMs = TOUCH_STUCK_MS;
+  setpointEdit.pressSamples = TOUCH_PRESS_SAMPLES;
+  setpointEdit.releaseSamples = TOUCH_RELEASE_SAMPLES;
   CC_LOG("[START] Dotyk: %s\n", display.touchEnabled() ? "wlaczony" : "wylaczony (brak kalibracji TOUCH_CALIBRATION)");
   ccWatchdog.feed();
 
@@ -706,7 +716,7 @@ void loop() {
   updateStatusLed();
   {   // podswietlenie wg obecnosci albo stale (#54, #89); nie wplywa na sterowanie pompa
     // #101: nacisk i otwarty ekran nastawy licza sie jak obecnosc (ekran nie gasnie w trakcie edycji; dotyk budzi)
-    bool touchActive = setpointEdit.pressed() || setpointEdit.editing();
+    bool touchActive = setpointEdit.activePress() || setpointEdit.editing();   // zawieszony nacisk sie nie liczy (#102, U-1)
     bool on = presence.update(now, digitalRead(PRESENCE_PIN) == HIGH || touchActive, backlightForced);
     if (on != backlightOn) {
       backlightOn = on;

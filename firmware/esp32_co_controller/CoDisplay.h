@@ -412,6 +412,7 @@ class CoDisplay {
 
   void updateEdit(const CoScreen& s) {
     if (_editDrawn && s.editTenths == _e.editTenths && s.editCanUp == _e.editCanUp && s.editCanDown == _e.editCanDown) return;
+    bool arrows = !_editDrawn || s.editCanUp != _e.editCanUp || s.editCanDown != _e.editCanDown;   // strzalki tylko przy zmianie (bez migania)
     _editDrawn = true;
     _e = s;
     if (_bigOk) {
@@ -425,6 +426,7 @@ class CoDisplay {
       _big.drawString(b, kBigW - 4 - e.maxX, 0);   // do prawej: cyfry tuz przed jednostka
       _big.pushSprite(kEditX, kEditY);
     }
+    if (!arrows) return;
     drawArrow(CoTouchLayout::kEditUp, true, s.editCanUp);
     drawArrow(CoTouchLayout::kEditDown, false, s.editCanDown);
   }

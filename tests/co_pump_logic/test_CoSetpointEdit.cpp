@@ -17,7 +17,10 @@ struct Rig {
   int32_t setpoint = 300;
   bool backlight = true;
   std::vector<CoEditEvent> ev;
-  explicit Rig(uint32_t start = 1000) : t(start) {}
+  explicit Rig(uint32_t start = 1000) : t(start) {   // parametry jak stale szkicu CO 1.6R
+    e.stepTenths = 5; e.minTenths = 200; e.maxTenths = 400; e.timeoutMs = 10000UL;
+    e.repeatDelayMs = 600UL; e.repeatMs = 250UL; e.stuckMs = 20000UL; e.pressSamples = 3; e.releaseSamples = 3;
+  }
   // probki co 10 ms przez ms milisekund
   void run(uint32_t ms, bool touched, int16_t x = 0, int16_t y = 0) {
     for (uint32_t i = 0; i < ms; i += 10) {
@@ -31,8 +34,6 @@ struct Rig {
 };
 
 int main() {
-  { SetpointEdit e;                                                          // domyslne parametry jak w tickecie
-    CHECK(e.stepTenths == 5 && e.minTenths == 200 && e.maxTenths == 400 && e.timeoutMs == 10000UL); }
   {                                                                          // obszary dotyku
     CHECK(SetpointEdit::zoneAt(false, SP_X, SP_Y) == CoTouchZone::Setpoint);
     CHECK(SetpointEdit::zoneAt(false, OUT_X, OUT_Y) == CoTouchZone::None);
@@ -125,9 +126,16 @@ int main() {
     r.tap(SP_X, SP_Y); r.tap(UP_X, UP_Y);
     r.run(25000, true, UP_X, UP_Y);
     CHECK(!r.e.editing() && r.count(CoEditEvent::Stuck) == 1 && r.count(CoEditEvent::Commit) == 0);
+    CHECK(r.e.pressed() && !r.e.activePress());                              // #102 U-1: zawieszony nacisk nie jest obecnoscia
     r.run(60000, true, SP_X, SP_Y);
-    CHECK(!r.e.editing() && r.count(CoEditEvent::Stuck) == 1);
+    CHECK(!r.e.editing() && r.count(CoEditEvent::Stuck) == 1 && !r.e.activePress());
     r.run(100, false); r.tap(SP_X, SP_Y); CHECK(r.e.editing() && r.e.value() == 300); }
+  { Rig r;                                                                   // #102 U-2: dlugi nacisk na ekranie glownym bez zdarzenia
+    r.run(100, true, SP_X, 10);                                              // poza nastawa (np. oparta dlon)
+    CHECK(r.e.activePress());
+    r.run(30000, true, SP_X, 10);
+    CHECK(r.ev.empty() && !r.e.editing() && !r.e.activePress());
+    r.run(100, false); r.tap(SP_X, SP_Y); CHECK(r.e.editing()); }
   { Rig r(0xFFFFFF00UL);                                                     // przepelnienie millis()
     r.tap(SP_X, SP_Y); r.tap(UP_X, UP_Y);
     r.run(5000, false); CHECK(r.e.editing());

@@ -10,7 +10,9 @@
 //    (pierwsze po repeatDelayMs, potem co repeatMs); wartosc robocza nie zmienia sterowania;
 //  - po timeoutMs bez dotyku powrot do ekranu glownego: Commit, gdy uzytkownik zmienil wartosc i rozni sie od biezacej
 //    nastawy, inaczej Closed (bez zapisu; nie nadpisujemy zmiany z HA, gdy uzytkownik niczego nie zmienil);
-//  - nacisk dluzszy niz stuckMs (zawieszony dotyk) konczy edycje bez zapisu i jest ignorowany do puszczenia (Stuck).
+//  - nacisk dluzszy niz stuckMs (zawieszony dotyk) jest ignorowany do puszczenia i nie liczy sie jak obecnosc
+//    (activePress() = false, podswietlenie gasnie wg czujnika); trwajaca edycja konczy sie bez zapisu (Stuck, tylko wtedy).
+// Parametry (krok, zakres, czasy) ustawia szkic ze stalych na gorze szkicu: tu brak drugiej kopii wartosci (#102, U-3).
 #include <stdint.h>
 
 struct CoRect {
@@ -30,9 +32,10 @@ enum class CoEditEvent : uint8_t { None, Wake, Opened, Changed, Commit, Closed, 
 
 class SetpointEdit {
  public:
-  int32_t stepTenths = 5, minTenths = 200, maxTenths = 400;   // szkic ustawia SETPOINT_STEP, SETPOINT_MIN, SETPOINT_MAX
-  uint32_t timeoutMs = 10000UL, repeatDelayMs = 600UL, repeatMs = 250UL, stuckMs = 20000UL;
-  uint8_t pressSamples = 3, releaseSamples = 3;
+  // Wszystkie ustawia szkic (SETPOINT_STEP, SETPOINT_MIN/MAX, SETPOINT_EDIT_TIMEOUT_MS, SETPOINT_REPEAT_*, TOUCH_*).
+  int32_t stepTenths = 0, minTenths = 0, maxTenths = 0;
+  uint32_t timeoutMs = 0, repeatDelayMs = 0, repeatMs = 0, stuckMs = 0;
+  uint8_t pressSamples = 1, releaseSamples = 1;
 
   static CoTouchZone zoneAt(bool editing, int16_t x, int16_t y) {
     if (!editing) return CoTouchLayout::kMainSetpoint.contains(x, y) ? CoTouchZone::Setpoint : CoTouchZone::None;
@@ -69,6 +72,7 @@ class SetpointEdit {
 
   bool editing() const { return _editing; }
   bool pressed() const { return _pressed; }                 // stabilny nacisk (takze ignorowany)
+  bool activePress() const { return _pressed && !_stuck; }  // nacisk liczony jak obecnosc (bez zawieszonego, #102 U-1)
   int32_t value() const { return _value; }                  // wartosc robocza (po Commit: wartosc do zapisu)
   bool canUp() const { return _value < maxTenths; }
   bool canDown() const { return _value > minTenths; }
@@ -103,9 +107,11 @@ class SetpointEdit {
     if (!_stuck && (uint32_t)(now - _pressStart) >= stuckMs) {
       _stuck = true;
       _ignore = true;
+      if (!_editing) return CoEditEvent::None;   // ekran glowny: nacisk i tak ignorowany, bez zdarzenia (#102, U-2)
       _editing = false;
       return CoEditEvent::Stuck;
     }
+    if (_stuck) return CoEditEvent::None;
     return _editing ? hold(now) : CoEditEvent::None;
   }
 

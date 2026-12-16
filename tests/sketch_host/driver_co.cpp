@@ -99,8 +99,9 @@ int main() {
   SH_CHECK(g_pinLevel[TFT_LED] == LOW, "podswietlenie nie zgaslo po zamknieciu ekranu nastawy");
   shPress(400, 280, 150); shPress(400, 280, 150); shPress(410, 230, 150);
   SH_CHECK(shScreenEditing && shScreenEditTenths == 265, "strzalka w dol nie zmienila wartosci");
-  shPress(410, 230, 25000);
+  shPress(410, 230, 27000);
   SH_CHECK(!shScreenEditing, "zawieszony nacisk nie zamknal ekranu nastawy");
+  SH_CHECK(g_pinLevel[TFT_LED] == LOW, "zawieszony nacisk trzyma podswietlenie (#102, U-1)");
   shRunMs(11000);
   SH_CHECK(shLast("co/nastawa") == "27.0", "zawieszony nacisk zmienil nastawe");
   SH_CHECK(g_pinLevel[RELAY] == HIGH, "dotyk zmienil stan pompy");
