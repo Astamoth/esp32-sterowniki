@@ -95,6 +95,7 @@ Szczegółowe zasady pracy, przeglądu zmian i testów: [`docs/ZASADY_PRACY.md`]
 | `tests/`, `tests_hw/` | testy logiki na komputerze i szkice testowe na sprzęt | |
 | `docs/` | zasady pracy, przeglądu i testów (`ZASADY_PRACY.md`), BACKLOG, specyfikacja CO, montaż szamba, schematy, automatyzacja HA, migracja na schemat Core 1.6 | |
 | `tools/` | skrypt budujący paczki ZIP | |
+| `obudowy/` | projekty do druku 3D (OpenSCAD + STL): obudowa ekranu CO z radarem, płyta montażowa sterownika basenu | |
 
 Numer wersji sterownika jest w pliku `.ino` (`FW_VERSION`), a nie w nazwie pliku: jeden aktualny szkic na sterownik,
 historia w Git (tagi i commity), nie w kopiach plików.
