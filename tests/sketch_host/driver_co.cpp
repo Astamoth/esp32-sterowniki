@@ -1,16 +1,20 @@
 // Scenariusze sterownika CO na komputerze (#72): brak czujnika zasilania = pompa ON (SENSOR_FAIL) takze bez Wi-Fi i MQTT,
 // nastawa spoza zakresu odrzucona, zapis nastawy do NVS dopiero po opoznieniu (#71), reczne wlaczenie,
 // podswietlenie od startu wg czujnika obecnosci i przelacznik "Podswietlenie ekranu CO" (#89), zmiana nastawy z dotyku
-// (#101: budzenie, zapis po 10 s ta sama sciezka co HA, zawieszony nacisk), zapis nastawy na koncu OTA (#96).
+// (#101: budzenie, zapis po 10 s ta sama sciezka co HA, zawieszony nacisk), zapis nastawy na koncu OTA (#96),
+// trend zasilania w C/h (#104).
 // Atrapa 1-Wire nie ma czujnikow (brak impulsu obecnosci), wiec sterownik widzi awarie czujnika zasilania.
 #include "sh_common.h"
 #include <Preferences.h>
 #include "ArduinoOTA.h"
+#include "../../firmware/esp32_co_controller/CoTrend.h"
 
 extern bool g_touchDown;                     // atrapa dotyku (stubs/sketch_extra.cpp)
 extern int16_t g_touchX, g_touchY;
 extern bool shScreenEditing;                 // stan atrapy ekranu (CoScreen z ostatniego update())
 extern int32_t shScreenEditTenths;
+extern TrendCalc supplyTrend;                // obiekt i publikacja ze szkicu CO (#104)
+bool pubMeasurements();
 
 static const int RELAY = 0;   // RELAY_PIN w szkicu CO, HIGH = pompa ON
 static const int TFT_LED = 1;    // podswietlenie, HIGH = wlaczone
@@ -35,6 +39,17 @@ int main() {
   SH_CHECK(shLast("co/temp_zasilanie") == "None", "temperatura zasilania nie None");
   SH_CHECK(shLast("homeassistant/sensor/co/pompa_powod/config").find("entity_category") == std::string::npos,
            "stan pompy CO jako encja diagnostyczna (#85: ma byc sensorem)");
+
+  // #104: trend zasilania w HA w C/h z 1 miejscem po przecinku. Atrapa 1-Wire nie ma czujnikow, wiec probki (5 min co 5 s)
+  // trafiaja wprost do TrendCalc szkicu, a publikuje je funkcja szkicu; w petli brak czujnika zeruje trend.
+  SH_CHECK(shLast("co/trend_zasilania") == "None", "trend bez czujnika nie None");
+  const std::string trendCfg = shLast("homeassistant/sensor/co/trend_zasilania/config");
+  SH_CHECK(trendCfg.find("\"°C/h\"") != std::string::npos && trendCfg.find("°C/min") == std::string::npos, "jednostka trendu nie C/h (#104)");
+  SH_CHECK(trendCfg.find("\"suggested_display_precision\":1") != std::string::npos, "trend: dokladnosc w discovery nie 1 (#104)");
+  for (uint32_t i = 0; i < 60; i++) supplyTrend.addSample(i * 5000UL, 60.0f - 0.03f * (i * 5.0f / 60.0f));   // -0,03 C/min
+  SH_CHECK(pubMeasurements() && shLast("co/trend_zasilania") == "-1.8", "spadek 0,03 C/min nie opublikowany jako -1.8 C/h (#104)");
+  shRunMs(6000);
+  SH_CHECK(shLast("co/trend_zasilania") == "None", "trend po utracie czujnika nie wrocil do None");
 
   // #89: po starcie bez obecnosci podswietlenie gasnie (bez czekania na pierwszy impuls), przelacznik po starcie OFF
   SH_CHECK(g_pinLevel[TFT_LED] == LOW, "po starcie bez obecnosci podswietlenie nie zgaslo (#89)");

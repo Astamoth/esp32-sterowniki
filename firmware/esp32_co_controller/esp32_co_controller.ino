@@ -11,6 +11,8 @@
 //   krok SETPOINT_STEP); po SETPOINT_EDIT_TIMEOUT_MS bez dotyku zapis ta sama sciezka co polecenie z HA i powrot. Przy wygaszonym
 //   ekranie dotyk tylko budzi. Wymaga kalibracji (TOUCH_CALIBRATION ze szkicu firmware/esp32_co_touch_calibration).
 // 1.6R (#96): koniec OTA zapisuje zmieniona nastawe do NVS od razu (zmiana sprzed < 10 s nie przepada przy restarcie).
+// 1.6R (#104): trend zasilania w HA (co/trend_zasilania) w C/h z 1 miejscem po przecinku (bylo C/min, 2 miejsca); temat i unique_id
+//   bez zmian. Obliczanie trendu i progi koloru cyfr na ekranie nadal w C/min.
 // 1.5R (#89): podswietlenie od startu wg czujnika obecnosci (bez stanu "wlaczone do pierwszego impulsu": po restarcie bez ruchu
 //   gasnie po BACKLIGHT_OFF_DELAY_MS, skroconym z 10 s do 5 s); przelacznik HA "Podswietlenie ekranu CO" (co/podswietlenie):
 //   ON = swieci zawsze, po restarcie OFF.
@@ -102,7 +104,7 @@ const char* K_SETPOINT = "nastawa";           // number (polecenie liczbowe)
 const char* K_SUPPLY   = "temp_zasilanie";
 const char* K_RETURN   = "temp_powrot";
 const char* K_DELTA    = "delta_t";
-const char* K_TREND    = "trend_zasilania";   // C/min; "None" = brak trendu (ticket #52)
+const char* K_TREND    = "trend_zasilania";   // C/h (#104); "None" = brak trendu (ticket #52)
 const char* K_PUMP     = "pompa_powod";
 const char* K_BACKLIGHT = "podswietlenie";    // switch: override podswietlenia (#89)
 int cmdManual = -1, cmdSetpoint = -1, cmdBacklight = -1;         // indeksy tematow polecen (z app.addCommand)
@@ -117,6 +119,7 @@ const char* POOL_STATUS_TOPIC = "basen/status";
 constexpr uint32_t WDT_TIMEOUT_MS = 15000UL;
 constexpr uint32_t SENSOR_PUBLISH_MS = 5000UL;                 // publikacja pomiarow (co probke)
 constexpr uint32_t PUMP_PUBLISH_MS = 60000UL;                  // cykliczna publikacja stanu pompy
+constexpr float TREND_MIN_PER_HOUR = 60.0f;                    // #104: trend liczony w C/min (CoTrend.h), do HA w C/h
 // Diagnostyka do HA i log co 5 min: CcApp (CcAppConfig::diagnosticsIntervalMs).
 constexpr uint32_t SUPPLY_RESCAN_MS = 30000UL;                 // ponawianie przypisania czujnika zasilania
 constexpr uint32_t SERVICE_RESTART_DELAY_MS = 1000UL;          // #73: restart po poleceniu czujnik_zasilania (odpowiedz konsoli zdazy wyjsc)
@@ -418,7 +421,7 @@ bool pubMeasurements() {
   bool staleS = supplyAssigned && dsStale(supplyIdx);
   bool ok = true;
   if (!staleS) ok &= app.publishFloat(K_SUPPLY, s, sv, 1);
-  ok &= app.publishFloat(K_TREND, supplyTrend.perMin(), supplyTrend.valid(), 2);
+  ok &= app.publishFloat(K_TREND, supplyTrend.perMin() * TREND_MIN_PER_HOUR, supplyTrend.valid(), 1);
   if (returnPresent) {
     bool rv = ds.valid(returnIdx);
     float r = rv ? ds.value(returnIdx) : 0;
@@ -454,7 +457,7 @@ bool publishDiscovery() {
 
   ok &= app.publishEntity(CcHaDiscovery::measurement(K_SUPPLY, "Temperatura zasilania CO", "temperature", "°C", 1));
 
-  e = CcHaDiscovery::measurement(K_TREND, "Trend temperatury zasilania CO", nullptr, "°C/min", 2);
+  e = CcHaDiscovery::measurement(K_TREND, "Trend temperatury zasilania CO", nullptr, "°C/h", 1);
   e.icon = "mdi:chart-line-variant";
   ok &= app.publishEntity(e);
 
