@@ -82,7 +82,7 @@ Piny: przekaźnik GPIO0, DS18B20 GPIO2 (według zdjęcia nadruku płytki). Brak 
 |---|---|
 | SCK i T_CLK | GPIO21 |
 | SDI(MOSI) i T_DIN | GPIO19 |
-| SDO(MISO) i T_DO | GPIO20 |
+| T_DO | GPIO20 (od 1.6R wymagane dla dotyku; SDO(MISO) ekranu zostaw niepodłączone) |
 | CS | GPIO18 |
 | DC/RS | GPIO22 |
 | RESET | GPIO23 |
@@ -91,6 +91,7 @@ Piny: przekaźnik GPIO0, DS18B20 GPIO2 (według zdjęcia nadruku płytki). Brak 
 | T_IRQ | GPIO11 |
 | VCC / GND | 5V / GND |
 
+  Dotyk wymaga pięciu przewodów: T_CLK (razem z SCK, GPIO21), T_DIN (razem z SDI/MOSI, GPIO19), T_DO (GPIO20), T_CS (GPIO10), T_IRQ (GPIO11). SDO(MISO) ekranu nie podłączamy: firmware nic z ekranu nie czyta (`readable = false`), a w części modułów ILI9488 to wyjście nie zwalnia linii przy nieaktywnym CS i zakłóca odczyt dotyku.
   (Czujnik powrotu na ekranie nie jest pokazywany: decyzja użytkownika.) SD_* niepodłączone. W oprogramowaniu GPIO10 (T_CS) ustawiamy na HIGH od startu, żeby kontroler dotyku nie był aktywny na wspólnej magistrali przed inicjalizacją ekranu; od 1.6R (#101) dotyk obsługuje LovyanGFX (MISO GPIO20, odczyt tylko przy T_IRQ = LOW).
 
 ## 7. Czujnik powrotu (zatwierdzony zakres)
