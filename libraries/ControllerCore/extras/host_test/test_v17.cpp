@@ -43,7 +43,7 @@ int main() {
   cfg.mqtt.server = "10.0.0.1";
   CHECK(app.beginBoot(cfg) == 121);
   app.begin(cfg);
-  step(6000);
+  step(6000); step(6010);   // polaczenie, potem start sesji (1.8.0, #105)
   CHECK(app.ready());
 
   // bez "tak": tylko podpowiedz, licznik bez zmian

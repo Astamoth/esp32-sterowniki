@@ -10,6 +10,8 @@ static int g_fail = 0, g_pass = 0;
 static WiFiClient net;
 static PubSubClient client(net);
 static CcMqttSession mqtt(client);
+// 1.8.0 (#105): polaczenie w jednym obiegu, start sesji w nastepnym.
+static void connectAt(uint32_t t) { mqtt.loop(t, true); mqtt.loop(t, true); }
 static std::vector<std::string> g_ext;
 static void deliver(const char* topic, const char* payload) { client.cb((char*)topic, (byte*)payload, (unsigned)strlen(payload)); }
 
@@ -40,7 +42,7 @@ static void testExternalTopics() {
   // przed polaczeniem/gotowa sesja temat zewnetrzny jest obslugiwany (retained przychodzi zaraz po subskrypcji)
   deliver("kolektor/aht/temp", "21.50");
   CHECK(g_ext.size() == 1 && g_ext[0] == "0:21.50" && mqtt.droppedCount() == 0);
-  mqtt.loop(5000, true);
+  connectAt(5000);
   CHECK(mqtt.ready());
   CHECK(hasLog("SUB\tkolektor/aht/temp") && hasLog("SUB\tkolektor/status") && hasLog("SUB\tco/cmd/x"));
   // retained tematow zewnetrznych NIE jest czyszczone (czyszczone sa tylko polecenia)
@@ -51,7 +53,7 @@ static void testExternalTopics() {
   deliver("nieznany/temat", "1");
   CHECK(g_ext.size() == 2 && mqtt.droppedCount() == 1);
   // blad subskrypcji tematu zewnetrznego = sesja niegotowa
-  g_failSubscribe = true; client._c = false; mqtt.loop(20000, true);
+  g_failSubscribe = true; client._c = false; connectAt(20000);
   g_failSubscribe = false;
   CHECK(!mqtt.ready());
 }

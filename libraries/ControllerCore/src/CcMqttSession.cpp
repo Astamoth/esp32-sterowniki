@@ -18,6 +18,7 @@ void CcMqttSession::begin(const CcMqttConfig& cfg) {
   _extCount = 0;
   _sessionReady = false;
   _discoveryPending = false;
+  _startPending = false;
   _wasConnected = false;
   _connectedOnce = false;
   _connectFails = 0;
@@ -291,6 +292,11 @@ bool CcMqttSession::synchronize() {
   } else {
     _discoveryPending = false;
   }
+  if (!_client.connected()) {   // 1.8.0 (#105): zerwane w trakcie discovery
+    _sessionReady = false;
+    CC_LOG("[MQTT] Connection lost during discovery; session not ready.\n");
+    return false;
+  }
   if (_ready) _ready();
   return true;
 }
@@ -315,31 +321,34 @@ void CcMqttSession::reconnect() {
                             _cfg.availabilityTopic, 1, true, "offline");
   ccWatchdog.feed();
   if (!ok) {
-    if (_connectFails < 0xFFFFFFFFUL) _connectFails++;
+    countFailure();
     CC_LOG("[MQTT] Connection failed: %d (attempt %lu, next in %lu ms)\n", _client.state(),
            (unsigned long)_connectFails, (unsigned long)currentReconnectIntervalMs());
     return;
   }
   CC_LOG("[MQTT] Connected.\n");
   trackEvents();
+  // 1.8.0 (#105): start sesji w nastepnym obiegu, zeby czasy laczenia i wysylania nie sumowaly sie w jednym obiegu.
+  _startPending = true;
+}
 
+void CcMqttSession::startSession() {
   // Czyszczenie retained przed subskrypcja chroni przed odtworzeniem starego polecenia.
   if (!clearRetainedCommands()) {
     CC_LOG("[MQTT] Retained cleanup incomplete; disconnecting.\n");
     _client.disconnect();
-    _sessionReady = false;
-    if (_connectFails < 0xFFFFFFFFUL) _connectFails++;
+    countFailure();
     return;
   }
   if (!subscribeCommandTopics() || !subscribeExternalTopics()) {
     _client.disconnect();
-    _sessionReady = false;
-    if (_connectFails < 0xFFFFFFFFUL) _connectFails++;
+    countFailure();
     return;
   }
-  _connectFails = 0;   // polaczenie, czyszczenie retained i subskrypcje sie powiodly
-  // Jesli synchronizacja sie nie powiedzie, sesja pozostaje niegotowa; maintain() ponowi ja.
+  // Jesli synchronizacja sie nie powiedzie przy dzialajacym polaczeniu, sesja pozostaje niegotowa; maintain() ponowi ja.
   synchronize();
+  if (_client.connected()) _connectFails = 0;
+  else countFailure();   // zerwane w trakcie startu: nastepna proba z wydluzanym odstepem, nie co 5 s
 }
 
 void CcMqttSession::maintain(uint32_t now) {
@@ -365,9 +374,18 @@ void CcMqttSession::loop(uint32_t now, bool wifiUp) {
   if (wifiUp) {
     if (_client.connected()) {
       _client.loop();
-      maintain(now);
+      if (_startPending && _client.connected()) {
+        _startPending = false;
+        startSession();
+      } else {
+        maintain(now);
+      }
       processQueue();
     } else {
+      if (_startPending) {   // zerwane miedzy polaczeniem a startem sesji
+        _startPending = false;
+        countFailure();
+      }
       _sessionReady = false;
       clearQueue();   // nie wykonujemy starych polecen po przerwie lacznosci
       if (now - _lastReconnect >= currentReconnectIntervalMs()) {

@@ -1,7 +1,7 @@
 // =====================================================
 // ESP32-C6 CO CONTROLLER 1.6R  (sterownik pompy obiegowej CO, kuchnia kaflowa z plaszczem wodnym)
 // =====================================================
-// Plytka: nanoESP32-C6 v1.0. Biblioteki: ControllerCore 1.7.0, PubSubClient, LovyanGFX 1.3.0.
+// Plytka: nanoESP32-C6 v1.0. Biblioteki: ControllerCore 1.8.0, PubSubClient, LovyanGFX 1.3.0.
 // Arduino IDE (Narzedzia): Plytka "ESP32C6 Dev Module", USB CDC On Boot: Enabled,
 //   Partition Scheme: wybierz schemat z OTA i ok. 1,9 MB na aplikacje (np. "Minimal SPIFFS (1.9MB APP with OTA...)"),
 //   bo firmware z LovyanGFX i Wi-Fi jest wiekszy od domyslnej partycji.
@@ -13,6 +13,8 @@
 // 1.6R (#96): koniec OTA zapisuje zmieniona nastawe do NVS od razu (zmiana sprzed < 10 s nie przepada przy restarcie).
 // 1.6R (#104): trend zasilania w HA (co/trend_zasilania) w C/h z 1 miejscem po przecinku (bylo C/min, 2 miejsca); temat i unique_id
 //   bez zmian. Obliczanie trendu i progi koloru cyfr na ekranie nadal w C/min.
+// 1.6R (#105): ControllerCore 1.8.0: zanik i powrot Wi-Fi nie blokuja petli (limit wysylania MQTT, start sesji w osobnym obiegu).
+//   Kod szkicu bez zmian.
 // 1.5R (#89): podswietlenie od startu wg czujnika obecnosci (bez stanu "wlaczone do pierwszego impulsu": po restarcie bez ruchu
 //   gasnie po BACKLIGHT_OFF_DELAY_MS, skroconym z 10 s do 5 s); przelacznik HA "Podswietlenie ekranu CO" (co/podswietlenie):
 //   ON = swieci zawsze, po restarcie OFF.

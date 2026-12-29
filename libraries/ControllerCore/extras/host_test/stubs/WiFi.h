@@ -25,4 +25,15 @@ extern WiFiClass WiFi;
 extern wl_status_t g_wifiStatus;
 extern int g_beginCalls, g_reconnectCalls, g_disconnectCalls;
 extern void (*g_eventCb)(arduino_event_id_t, arduino_event_info_t);
-struct WiFiClient {};
+// 1.8.0 (#105): tyle z NetworkClient, ile uzywa CcNetClient; gniazdo podstawia test (test_v18).
+struct WiFiClient {
+  int sock = -1;
+  int stops = 0;
+  uint32_t connTimeout = 3000;
+  virtual ~WiFiClient() {}
+  virtual size_t write(uint8_t) { return 0; }
+  virtual size_t write(const uint8_t*, size_t) { return 0; }
+  virtual int fd() const { return sock; }
+  virtual void stop() { sock = -1; stops++; }
+  void setConnectionTimeout(uint32_t ms) { connTimeout = ms; }
+};

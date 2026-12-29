@@ -64,6 +64,19 @@ int main() {
   shRunMs(5UL * 60UL * 1000UL + 10000UL);
   SH_CHECK(openCount() == 0, "brak awaryjnego zamkniecia po 5 min bez Wi-Fi");
   g_wifiStatus = WL_CONNECTED;
+  shRunMs(60000UL);
+  SH_CHECK(app.ready(), "sesja niegotowa po powrocie Wi-Fi");
+
+  // polaczenie jest, ale wysylanie sie blokuje (#105): zawor tez zamkniety po 5 min, mimo ciaglych prob startu sesji
+  cmd(7, "OPEN"); shRunMs(1000);
+  SH_CHECK(open(7), "zawor 8 nie otwarty");
+  shBrokerDown(); shRunMs(100); shBrokerUp();
+  g_connectMs = 3500; g_stallPublishContains = "homeassistant/";
+  shRunMs(4UL * 60UL * 1000UL + 45000UL);
+  SH_CHECK(open(7), "zawor zamkniety przed uplywem 5 min przy zablokowanym wysylaniu");
+  shRunMs(25000UL);
+  SH_CHECK(openCount() == 0, "brak awaryjnego zamkniecia po 5 min przy zablokowanym wysylaniu");
+  g_connectMs = 0; g_stallPublishContains.clear();
 
   if (g_shFails) return 1;
   printf("scenariusze awarii nawadniania OK\n");

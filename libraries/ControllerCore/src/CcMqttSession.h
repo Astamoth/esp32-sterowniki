@@ -39,7 +39,10 @@ struct CcMqttConfig {
   const char* availabilityTopic = "device/status";   // LWT "offline" (qos 1, retained) i "online" po synchronizacji
   uint16_t bufferSize = 1024;
   uint16_t keepAliveSec = 30;
-  uint16_t socketTimeoutSec = 2;
+  uint16_t socketTimeoutSec = 2;         // oczekiwanie na odpowiedz brokera (CONNACK)
+  // 1.8.0 (#105): limity klienta sieciowego, ustawia je CcApp (CcNetClient). TCP 1,5 s + CONNACK 2 s < prog SLOW_LOOP (4 s).
+  uint32_t connectTimeoutMs = 1500;      // nawiazanie polaczenia TCP
+  uint32_t writeTimeoutMs = 2000;        // wyslanie jednej wiadomosci; po przekroczeniu polaczenie jest zrywane
   uint32_t reconnectIntervalMs = 5000;   // odstep prob polaczenia i ponowienia synchronizacji
   uint32_t reconnectMaxMs = 30000;       // 1.4.0: gorna granica odstepu po kolejnych nieudanych polaczeniach (5 s, 15 s, 30 s, ...); 0 = bez wydluzania
   uint32_t discoveryRetryMs = 30000;     // odstep ponowien discovery
@@ -95,7 +98,7 @@ class CcMqttSession {
 
   bool connected() { return _client.connected(); }
   bool ready() const { return _sessionReady; }
-  uint32_t connectFailures() const { return _connectFails; }   // 1.4.0: kolejne nieudane proby polaczenia (0 po sukcesie)
+  uint32_t connectFailures() const { return _connectFails; }   // 1.4.0: kolejne nieudane proby (0 po sukcesie); 1.8.0: takze zerwane w trakcie startu sesji
   uint32_t currentReconnectIntervalMs() const;                // 1.4.0: odstep do nastepnej proby polaczenia
   uint32_t reconnectCount() const { return _reconnects; }   // udane reconnecty (pierwsze polaczenie nie jest liczone)
   uint32_t droppedCount() const { return _dropped; }
@@ -131,6 +134,8 @@ class CcMqttSession {
   bool subscribeExternalTopics();
   bool synchronize();
   void reconnect();
+  void startSession();
+  void countFailure() { if (_connectFails < 0xFFFFFFFFUL) _connectFails++; }
   void maintain(uint32_t now);
 
   static CcMqttSession* s_instance;
@@ -157,6 +162,7 @@ class CcMqttSession {
 
   bool _sessionReady = false;
   bool _discoveryPending = false;
+  bool _startPending = false;          // 1.8.0 (#105): polaczono, start sesji w nastepnym obiegu loop()
   bool _wasConnected = false;
   bool _connectedOnce = false;
   uint32_t _nowMs = 0;                 // czas z ostatniego loop(now) - jedyne zrodlo czasu sesji

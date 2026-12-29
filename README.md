@@ -86,7 +86,7 @@ Szczegółowe zasady pracy, przeglądu zmian i testów: [`docs/ZASADY_PRACY.md`]
 
 | Folder | Zawartość | Wersja |
 |---|---|---|
-| `libraries/ControllerCore/` | wspólna biblioteka (watchdog, Wi-Fi, OTA, sesja MQTT, discovery HA, diagnostyka, DS18B20, ustawienia NVS, odczyty z innych sterowników, fasada CcApp, konsola poleceń, wspólny schemat tematów) | 1.7.0 |
+| `libraries/ControllerCore/` | wspólna biblioteka (watchdog, Wi-Fi, OTA, sesja MQTT, discovery HA, diagnostyka, DS18B20, ustawienia NVS, odczyty z innych sterowników, fasada CcApp, konsola poleceń, wspólny schemat tematów) | 1.8.0 |
 | `firmware/esp32_co_controller/` | sterownik pompy obiegowej CO (ESP32-C6, ekran dotykowy, dioda RGB) | 1.6R |
 | `firmware/esp32_co_touch_calibration/` | jednorazowa kalibracja dotyku ekranu CO (wynik wklejany do szkicu CO) | – |
 | `firmware/esp32_pool_controller/` | sterownik basenu i kolektora | 5.8R |

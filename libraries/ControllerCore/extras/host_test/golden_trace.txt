@@ -9,7 +9,7 @@
 [MQTT] Command topics subscribed.
 [MQTT] External topics subscribed: 1.
 [MQTT] Session synchronized.
-## t=5000 pierwsze polaczenie
+## t=6000 pierwsze polaczenie
   CONNECT	GOLD	gold/status	1	1	offline	ok
   PUB	gold/cmd/a		1
   PUB	gold/cmd/b		1
@@ -28,7 +28,7 @@
 ## t=9000 polecenia
 [MQTT] Connecting to broker 192.168.1.10:1883...
 [MQTT] Connection failed: -2 (attempt 1, next in 15000 ms)
-## t=20000 utrata i powrot polaczenia
+## t=21000 utrata i powrot polaczenia
   CONNECT	GOLD	gold/status	1	1	offline	fail
 [MQTT] Connecting to broker 192.168.1.10:1883...
 [MQTT] Connected.
@@ -56,10 +56,12 @@ SD t=101000 wolna petla active=1 mask=0x0008 reason=SLOW_LOOP changed=1
 [SELFDIAG] Problem: low free heap
 SD t=111000 maly heap active=1 mask=0x0009 reason=LOW_HEAP,SLOW_LOOP changed=1
 [SELFDIAG] Problem: heap fragmentation
-SD t=121000 fragmentacja active=1 mask=0x000B reason=LOW_HEAP,FRAGMENTED,SLOW_LOOP changed=1
+[SELFDIAG] Problem cleared; now: LOW_HEAP,FRAGMENTED
+SD t=121000 fragmentacja active=1 mask=0x0003 reason=LOW_HEAP,FRAGMENTED changed=1
 [SELFDIAG] Problem: SENSOR_FAIL
-SD t=121000 flaga aplikacyjna active=1 mask=0x010B reason=LOW_HEAP,FRAGMENTED,SLOW_LOOP,SENSOR_FAIL changed=1
-[SELFDIAG] Problem cleared.
+SD t=121000 flaga aplikacyjna active=1 mask=0x0103 reason=LOW_HEAP,FRAGMENTED,SENSOR_FAIL changed=1
+[SELFDIAG] Problem cleared; now: FRAGMENTED,SENSOR_FAIL
+[SELFDIAG] Problem cleared; now: SENSOR_FAIL
 SD t=161000 po 40 s active=1 mask=0x0100 reason=SENSOR_FAIL changed=1
 [SELFDIAG] Cleared: SENSOR_FAIL
 SD t=201000 koniec active=0 mask=0x0000 reason=OK changed=1

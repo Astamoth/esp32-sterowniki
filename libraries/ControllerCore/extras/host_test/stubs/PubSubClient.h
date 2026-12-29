@@ -8,6 +8,10 @@ extern std::vector<std::string> g_mqttLog;
 extern bool g_brokerUp, g_dropConn;
 extern std::string g_failPublishContains;   // publikacje z tematem zawierajacym ten tekst koncza sie niepowodzeniem
 extern bool g_failSubscribe;
+// 1.8.0 (#105): czas sieci. g_connectMs: ile trwa connect() (udany i nieudany). g_stallPublishContains: publikacja z tym tekstem
+// w temacie blokuje g_stallMs i zrywa polaczenie (jak CcNetClient po przekroczeniu limitu wysylania).
+extern uint32_t g_connectMs, g_stallMs;
+extern std::string g_stallPublishContains;
 
 struct PubSubClient {
   bool _c = false;
@@ -20,10 +24,13 @@ struct PubSubClient {
     size_t need = 5 + 2 + strlen(t) + strlen(p);   // #77: jak PubSubClient::publish(): naglowek + dlugosc tematu + temat + payload
     if (need > _buf) { g_mqttLog.push_back(std::string("DROP\t") + t + "\t" + std::to_string(need) + "\t" + std::to_string(_buf)); return false; }
     if (!g_failPublishContains.empty() && std::string(t).find(g_failPublishContains) != std::string::npos) return false;
+    if (!g_stallPublishContains.empty() && std::string(t).find(g_stallPublishContains) != std::string::npos) {
+      g_millis += g_stallMs; _c = false; g_mqttLog.push_back(std::string("STALL\t") + t); return false; }
     g_mqttLog.push_back(std::string("PUB\t") + t + "\t" + p + "\t" + (r ? "1" : "0")); return true; }
   bool subscribe(const char* t) { if (g_failSubscribe) return false; g_mqttLog.push_back(std::string("SUB\t") + t); return true; }
   bool connect(const char* id, const char* user, const char* pass, const char* will, int qos, bool ret, const char* msg) {
     (void)user; (void)pass;
+    g_millis += g_connectMs;
     _c = g_brokerUp && !g_dropConn;
     g_mqttLog.push_back(std::string("CONNECT\t") + id + "\t" + will + "\t" + std::to_string(qos) + "\t" + (ret ? "1" : "0") + "\t" + msg + "\t" + (_c ? "ok" : "fail"));
     return _c; }

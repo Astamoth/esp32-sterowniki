@@ -11,6 +11,8 @@ static int g_fail = 0, g_pass = 0;
 static WiFiClient net;
 static PubSubClient client(net);
 static CcMqttSession mqtt(client);
+// 1.8.0 (#105): polaczenie w jednym obiegu, start sesji w nastepnym.
+static void connectAt(uint32_t t) { mqtt.loop(t, true); mqtt.loop(t, true); }
 static std::vector<std::string> g_exec;     // wykonane polecenia: "idx:ON"
 static bool g_syncOk = true, g_discoveryOk = true;
 static int g_readyCalls = 0;
@@ -50,9 +52,12 @@ static void testConnectSequence() {
   g_mqttLog.clear();
   mqtt.loop(4000, true);                          // za wczesnie
   CHECK(g_mqttLog.empty() && !mqtt.ready());
-  mqtt.loop(5000, true);
+  mqtt.loop(5000, true);                          // obieg 1: tylko polaczenie (LWT: qos 1, retained)
+  CHECK(g_mqttLog.size() == 1 && g_mqttLog[0] == "CONNECT\tTEST_CLIENT\ttest/status\t1\t1\toffline\tok");
+  CHECK(mqtt.connected() && !mqtt.ready());
+  g_mqttLog.clear();
+  mqtt.loop(5005, true);                          // obieg 2: start sesji od razu, bez czekania reconnectIntervalMs
   std::vector<std::string> expect = {
-    "CONNECT\tTEST_CLIENT\ttest/status\t1\t1\toffline\tok",           // LWT: qos 1, retained
     "PUB\ttest/cmd/a\t\t1", "PUB\ttest/cmd/b\t\t1",                  // czyszczenie retained PRZED subskrypcja
     "SUB\ttest/cmd/a", "SUB\ttest/cmd/b",
     "HOOK\tsync", "PUB\ttest/state\tx\t1",
@@ -68,7 +73,7 @@ static void testCommands() {
   resetWorld(); g_millis = 0; setupSession();
   deliver("test/cmd/a", "ON");                                       // przed gotowa sesja
   CHECK(mqtt.droppedCount() == 1 && mqtt.queueCount() == 0);
-  mqtt.loop(5000, true);
+  connectAt(5000);
   CHECK(mqtt.ready());
   deliver("test/cmd/a", "ON"); deliver("test/cmd/b", "OFF");
   CHECK(mqtt.queueCount() == 2);
@@ -96,7 +101,7 @@ static void testCommands() {
 static void testLossAndReconnect() {
   printf("[test] sesja: utrata lacznosci i reconnect\n");
   resetWorld(); g_millis = 0; setupSession();
-  mqtt.loop(5000, true); CHECK(mqtt.ready());
+  connectAt(5000); CHECK(mqtt.ready());
   deliver("test/cmd/a", "ON"); CHECK(mqtt.queueCount() == 1);
   g_dropConn = true;                                                  // broker znika
   mqtt.loop(5010, true);
@@ -105,7 +110,7 @@ static void testLossAndReconnect() {
   g_mqttLog.clear();
   mqtt.loop(9000, true); CHECK(g_mqttLog.empty());                   // proba dopiero po 5 s od poprzedniej
   g_dropConn = false;
-  mqtt.loop(10010, true);
+  connectAt(10010);
   CHECK(mqtt.ready() && mqtt.reconnectCount() == 1);                 // udany reconnect policzony
   // Wi-Fi znika: brak prob polaczenia, sesja niegotowa, kolejka pusta
   deliver("test/cmd/b", "ON"); g_mqttLog.clear();
@@ -124,7 +129,7 @@ static void testSyncAndDiscoveryFailures() {
   // synchronizacja stanow nieudana -> sesja niegotowa, ponowienie po 5 s, brak "online"
   resetWorld(); g_millis = 0; setupSession();
   g_failPublishContains = "test/state";
-  mqtt.loop(5000, true);
+  connectAt(5000);
   CHECK(mqtt.connected() && !mqtt.ready());
   bool online = false; for (auto& l : g_mqttLog) if (l == "PUB\ttest/status\tonline\t1") online = true;
   CHECK(!online);
@@ -133,7 +138,7 @@ static void testSyncAndDiscoveryFailures() {
   mqtt.loop(10000, true); CHECK(mqtt.ready());                       // ponowiona synchronizacja
   // discovery niekompletne -> ponawiane co 30 s, bez rozlaczania
   resetWorld(); g_millis = 0; setupSession(); g_discoveryOk = false;
-  mqtt.loop(5000, true);
+  connectAt(5000);
   CHECK(mqtt.ready() && g_readyCalls == 1);
   g_mqttLog.clear();
   mqtt.loop(20000, true); CHECK(g_mqttLog.empty());                   // przed 30 s
@@ -145,13 +150,13 @@ static void testSyncAndDiscoveryFailures() {
   CHECK(g_readyCalls == 1);                                           // onSessionReady tylko po synchronizacji
   // czyszczenie retained nieudane -> rozlaczenie, brak subskrypcji
   resetWorld(); g_millis = 0; setupSession(); g_failPublishContains = "test/cmd/b";
-  mqtt.loop(5000, true);
+  connectAt(5000);
   bool sub = false, disc = false;
   for (auto& l : g_mqttLog) { if (l.rfind("SUB", 0) == 0) sub = true; if (l == "DISCONNECT") disc = true; }
   CHECK(!sub && disc && !mqtt.connected() && !mqtt.ready());
   // subskrypcja nieudana -> rozlaczenie
   resetWorld(); g_millis = 0; setupSession(); g_failSubscribe = true;
-  mqtt.loop(5000, true);
+  connectAt(5000);
   CHECK(!mqtt.connected() && !mqtt.ready());
 }
 
@@ -205,7 +210,7 @@ static void testStdEntries() {
   g_freeHeap = 1234; g_millis = 0;
   CcDiagnostics d; CcDeviceInfo info; d.begin(info);
   CHECK(ccAddUptimeEntry(d) && ccAddFreeHeapEntry(d) && d.count() == 2);
-  resetWorld(); setupSession(); mqtt.loop(5000, true);
+  resetWorld(); setupSession(); connectAt(5000);
   ccAddMqttEntries(d, mqtt);
   CHECK(d.count() == 4);
   std::vector<std::pair<std::string, std::string>> out;

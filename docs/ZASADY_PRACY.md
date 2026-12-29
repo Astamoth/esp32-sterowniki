@@ -82,7 +82,7 @@ skryptu, więc lista testów jest w jednym miejscu.
 
 `tests/sketch_host` uruchamia każdy szkic w trzech trybach czasu atrapy: czas stały w obiegu, czas płynący (każde `millis()` +1 ms,
 wykrywa błędy „`now` z początku obiegu kontra `millis()`”) i przełom (start 40 s przed przepełnieniem `millis()`), oraz scenariusze
-awarii (`driver_<sterownik>.cpp`: utrata brokera i Wi-Fi, reset awaryjny, błędne polecenia). Czas w szkicach trzymamy w `uint32_t`:
+awarii (`driver_siec.cpp`: zablokowane wysyłanie, wspólny dla wszystkich; `driver_<sterownik>.cpp`: utrata brokera i Wi-Fi, reset awaryjny, błędne polecenia). Czas w szkicach trzymamy w `uint32_t`:
 `unsigned long` ma na komputerze 64 bity i przełom nie byłby sprawdzony.
 
 Z sanitizerami (te same flagi i komendy co w kroku „Sanitizery” w `.github/workflows/tests.yml`; zmieniamy je w obu miejscach naraz):

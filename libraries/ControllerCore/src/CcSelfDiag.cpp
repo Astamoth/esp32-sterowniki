@@ -8,7 +8,6 @@ void CcSelfDiag::begin(const CcSelfDiagConfig& cfg) {
   _lastRssiCheck = now;
   _weakSeen = false;
   _loopStart = now;
-  _active = false;
   _changed = false;
   _mask = 0;
   _heldMask = 0;
@@ -30,21 +29,12 @@ void CcSelfDiag::endLoop(uint32_t excludedMs) {
 }
 
 void CcSelfDiag::registerProblem(uint8_t flag, uint32_t now, const char* why) {
-  _lastViolation = now;
-  bool changed = false;
-  if (!(_mask & flag)) {
-    _mask |= flag;
-    changed = true;
-    CC_LOG("[SELFDIAG] Problem: %s\n", why);
-  }
-  if (!_active) {
-    _active = true;
-    changed = true;
-  }
-  if (changed) {
-    _changed = true;
-    notify();
-  }
+  for (uint8_t i = 0; i < TIMED_FLAGS; i++) if (flag & (1u << i)) _lastViolation[i] = now;
+  if (_mask & flag) return;
+  _mask |= flag;
+  _changed = true;
+  CC_LOG("[SELFDIAG] Problem: %s\n", why);
+  notify();
 }
 
 void CcSelfDiag::update(uint32_t now, uint32_t loopWorkMs) {
@@ -73,11 +63,18 @@ void CcSelfDiag::update(uint32_t now, uint32_t loopWorkMs) {
                      (_streakStartMinHeap - minHeap >= _cfg.leakMinDropBytes);
   }
 
-  if (_active && now - _lastViolation >= _cfg.clearHoldMs) {
-    _active = false;
-    _mask = 0;
+  // 1.8.0 (#105): kazda flaga gasnie osobno, wiec trwajace WEAK_WIFI nie podtrzymuje SLOW_LOOP po jednym zdarzeniu.
+  uint8_t expired = 0;
+  for (uint8_t i = 0; i < TIMED_FLAGS; i++) {
+    uint8_t bit = (uint8_t)(1u << i);
+    if ((_mask & bit) && now - _lastViolation[i] >= _cfg.clearHoldMs) expired |= bit;
+  }
+  if (expired) {
+    _mask = (uint8_t)(_mask & ~expired);
     _changed = true;
-    CC_LOG("[SELFDIAG] Problem cleared.\n");
+    char left[64];
+    reasonText(left, sizeof(left));
+    CC_LOG("[SELFDIAG] Problem cleared; now: %s\n", left);
     notify();
   }
 }

@@ -1,4 +1,4 @@
-# ControllerCore 1.7.0
+# ControllerCore 1.8.0
 
 Wspólne moduły niezawodności dla kontrolerów ESP32 (Arduino-ESP32 3.x), wydzielone z firmware
 „ESP32 Pool Controller” i „ESP32 10CH Valve Controller”.
@@ -135,6 +135,7 @@ Zmiany zachowania opisano w `CHANGELOG.md` (polecenie przed gotową sesją jest 
 - `test_mqtt`: kolejność połączenia (LWT, retained, subskrypcje, hooki), kolejka i odrzucanie poleceń, utrata łączności i reconnect,
   błędy synchronizacji i discovery, builder discovery (poprawny JSON, wartości logiczne), pojedyncze encje diagnostyczne;
 - `test_v12`, `test_v13`, `test_v14`: nowości kolejnych wydań (polecenia liczbowe, tematy zewnętrzne, backoff i `WEAK_WIFI`);
+- `test_v18`: limit wysyłania na prawdziwym gnieździe, start sesji w osobnym obiegu, osobne gaśnięcie flag;
 - `test_golden` (B-13, test regresji): deterministyczny scenariusz sesji MQTT i self-diagnostyki; cały ślad jest porównywany z wzorcem
   `extras/host_test/golden_trace.txt` pochodzącym z poprzedniego wydania. Różnica w śladzie oznacza zmianę zachowania: błąd albo świadoma
   zmiana. W drugim przypadku odśwież wzorzec (`UPDATE_GOLDEN=1 sh extras/host_test/run.sh`), obejrzyj `git diff` wzorca i opisz zmianę w CHANGELOG.
@@ -204,6 +205,15 @@ void loop() {
 - `discovery`: ponowna publikacja discovery (np. po usunięciu starego urządzenia w HA),
 - `zeruj_licznik tak` (1.7.0): zeruje licznik startów (np. po fazie testów); następny start = 1,
 - `pomoc`; własne polecenia: `app.console.onCommand([](const char* cmd, const char* args, const CcConsole::ReplyFn& reply) { ... })`.
+
+## Nowości w 1.8.0: zanik Wi-Fi nie blokuje pętli (#105)
+
+- **`CcNetClient`** (używa go `CcApp`): wysłanie jednej wiadomości trwa najwyżej `CcMqttConfig::writeTimeoutMs` (2 s); po
+  przekroczeniu limitu lub błędzie połączenie jest zrywane i sesja łączy się ponownie. Bez `CcApp` użyj
+  `CcNetClient net; PubSubClient client(net);` i ustaw `net.setWriteTimeout()` oraz `net.setConnectionTimeout()` sam.
+- **Łączenie z brokerem:** TCP najwyżej 1,5 s (`connectTimeoutMs`) + odpowiedź brokera 2 s (`socketTimeoutSec`), razem poniżej progu `SLOW_LOOP`.
+- **Start sesji w następnym obiegu po połączeniu.** `connected()` bez `ready()` przez jeden obieg to stan normalny.
+- **Flagi self-diagnostyki gasną osobno** (`clearHoldMs`, 15 min od ostatniego naruszenia danej flagi).
 
 ## Nowości w 1.4.0
 

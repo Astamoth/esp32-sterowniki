@@ -36,6 +36,8 @@ bool CcApp::begin(const CcAppConfig& cfg) {
 
   CcMqttConfig mc = cfg.mqtt;
   mc.availabilityTopic = device.info().availabilityTopic;
+  net.setConnectionTimeout(mc.connectTimeoutMs);   // 1.8.0 (#105)
+  net.setWriteTimeout(mc.writeTimeoutMs);
   mqtt.begin(mc);
   mqtt.onDiscovery([this]() { return discoveryHook(); });
   mqtt.onSessionReady([this]() { readyHook(); });

@@ -45,3 +45,5 @@ int64_t g_timerUs = 0;
 std::vector<std::string> g_mqttLog;
 bool g_brokerUp = true, g_dropConn = false, g_failSubscribe = false;
 std::string g_failPublishContains;
+uint32_t g_connectMs = 0, g_stallMs = 2000;
+std::string g_stallPublishContains;

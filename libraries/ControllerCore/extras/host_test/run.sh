@@ -28,6 +28,9 @@ g++ $FLAGS test_v16.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_v16
 echo "== test_v17 (nowosci 1.7.0: zerowanie licznika startow z konsoli, uplyw czasu w CcSettings/CcCounter/CcRemoteValue) =="
 g++ $FLAGS test_v17.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_v17
 /tmp/cc_test_v17
+echo "== test_v18 (nowosci 1.8.0: limit wysylania, start sesji w osobnym obiegu, osobne gasniecie flag) =="
+g++ $FLAGS test_v18.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_v18
+/tmp/cc_test_v18
 echo "== test_golden (regresja: slad sesji i self-diag kontra golden_trace.txt) =="
 g++ $FLAGS test_golden.cpp stubs/stubs.cpp $SRC -o /tmp/cc_test_golden
 /tmp/cc_test_golden > /tmp/cc_golden_now.txt

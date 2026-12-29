@@ -14,6 +14,7 @@
 #include "CcConfig.h"
 #include <WiFi.h>
 #include <PubSubClient.h>
+#include "CcNetClient.h"
 #include "CcWatchdog.h"
 #include "CcWifi.h"
 #include "CcOta.h"
@@ -60,7 +61,7 @@ class CcApp {
   CcApp& operator=(const CcApp&) = delete;
 
   // Moduly (pola publiczne; szkic korzysta z nich wprost).
-  WiFiClient net;
+  CcNetClient net;   // 1.8.0 (#105): wysylanie z limitem czasu
   PubSubClient client;
   CcMqttSession mqtt;
   CcWifi wifi;

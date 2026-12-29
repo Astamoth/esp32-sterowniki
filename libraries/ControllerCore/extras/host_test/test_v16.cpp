@@ -186,6 +186,9 @@ static void testApp() {
   app.onDiagnosticsLog([&logs]() { logs++; });
 
   // pierwszy obieg: konsola dopisana po poleceniach szkicu, polaczenie, czyszczenie retained, discovery, diagnostyka
+  // (1.8.0, #105: polaczenie w pierwszym obiegu, start sesji w nastepnym)
+  g_millis = 5990; app.loopBegin();
+  CHECK(app.mqtt.connected() && !app.ready());
   g_millis = 6000;
   uint32_t now = app.loopBegin();
   CHECK(now == 6000);

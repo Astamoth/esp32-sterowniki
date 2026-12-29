@@ -1,5 +1,27 @@
 # Zmiany
 
+## 1.8.0
+
+Szkice na `CcApp` nie wymagają zmian w kodzie: wystarczy przebudowa z nową biblioteką. Wszystko z #105 (zanik i powrót Wi-Fi
+zatrzymywał `loop()`: 47 s w nawadnianiu, 9,2 s w szambie).
+
+- **Limit wysyłania:** nowa klasa `CcNetClient` (pole `CcApp::net`, wcześniej `WiFiClient`). `NetworkClient::write()` z Arduino-ESP32
+  czekał do ok. 10 s na jedną wiadomość i zostawiał połączenie, więc blokady się sumowały. Teraz jedna wiadomość ma
+  `CcMqttConfig::writeTimeoutMs` (2 s), a po błędzie lub przekroczeniu limitu połączenie jest zrywane: kolejne publikacje kończą się
+  od razu. Log: `[NET] Write failed (…)`.
+- **Krótsze łączenie z brokerem:** `CcMqttConfig::connectTimeoutMs` = 1500 (było 3 s z Arduino-ESP32), razem z CONNACK (2 s) 3,5 s,
+  poniżej progu `SLOW_LOOP` (4 s).
+- **Start sesji w osobnym obiegu:** po udanym `connect()` czyszczenie retained, subskrypcje, stany, `online`, discovery i
+  `onSessionReady` idą w następnym obiegu `loop()`. Kolejność bez zmian. `onDiscovery` nadal wysyła wszystkie encje naraz.
+- **Zerwanie w trakcie startu sesji** (także w discovery): sesja niegotowa, bez `onSessionReady`, liczone w `connectFailures()`,
+  więc następna próba po 15 s i 30 s, a nie co 5 s. Licznik wraca do 0 dopiero po udanym starcie sesji.
+- **Osobne gaśnięcie flag:** `CcSelfDiag` liczy `clearHoldMs` (15 min) dla każdej flagi osobno. Wcześniej trwające `WEAK_WIFI`
+  podtrzymywało `SLOW_LOOP` po jednym zdarzeniu. Log `[SELFDIAG] Problem cleared; now: …` podaje, co zostało.
+- Wzorzec `golden_trace.txt` odświeżony świadomie: start sesji o jeden obieg później (6000 i 21000 ms zamiast 5000 i 20000) i
+  flagi gasnące pojedynczo.
+- Testy: `test_v18`, `tests/sketch_host/driver_siec.cpp` (każdy szkic z zablokowanym wysyłaniem: obieg poniżej 4 s, powrót sesji).
+- Znane ograniczenie: wiadomości wychodzące wolno, ale bez błędu, nadal sumują się w obiegu startu sesji.
+
 ## 1.7.0
 
 Zgodna wstecz z 1.6.0 (API tylko rozszerzone). Szkice na `CcApp` (basen 5.6R, CO 1.4R, nawadnianie 3.6R) nie wymagają zmian:

@@ -11,7 +11,7 @@ struct CcSelfDiagConfig {
   uint32_t hourMs = 60UL * 60UL * 1000UL;        // (do testow mozna skrocic)
   int16_t  weakRssiDbm = -80;           // 1.4.0: RSSI ponizej tej wartosci przez weakRssiHoldMs = WEAK_WIFI; 0 = wylaczone (1.7.0: domyslnie -80, #75)
   uint32_t weakRssiHoldMs = 5UL * 60UL * 1000UL;
-  uint32_t clearHoldMs = 15UL * 60UL * 1000UL;   // flaga gasnie po tylu ms bez naruszen
+  uint32_t clearHoldMs = 15UL * 60UL * 1000UL;   // flaga gasnie po tylu ms bez naruszen (1.8.0, #105: kazda flaga osobno)
 };
 
 // Self-diagnostyka: progi pamieci / dlugosci petli / trend wycieku -> flaga problemu z histereza.
@@ -29,7 +29,7 @@ class CcSelfDiag {
   // Brak polaczenia nie jest slabym sygnalem (to osobna sprawa: dostepnosc w HA).
   void reportRssi(uint32_t now, int rssiDbm, bool connected);
 
-  bool active() const { return _active || _appMask != 0 || _heldMask != 0; }
+  bool active() const { return _mask != 0 || _appMask != 0 || _heldMask != 0; }
   uint16_t mask() const { return (uint16_t)((_mask | _heldMask) | ((uint16_t)_appMask << 8)); }   // 1.2.0: bity 8..15 = flagi aplikacyjne
   void reasonText(char* out, size_t size) const; // "OK" albo "LOW_HEAP,SLOW_LOOP"
 
@@ -56,12 +56,12 @@ class CcSelfDiag {
   void notify() { if (_onChange) _onChange(active(), mask()); }
 
   CcSelfDiagConfig _cfg;
-  bool _active = false;
   bool _changed = false;
   uint8_t _mask = 0;
   uint8_t _heldMask = 0;   // 1.7.0 (#74)
   bool _leakSuspected = false;
-  uint32_t _lastViolation = 0;
+  static constexpr uint8_t TIMED_FLAGS = 5;          // flagi z histereza: LowHeap..WeakWifi (NoWdt jest w _heldMask)
+  uint32_t _lastViolation[TIMED_FLAGS] = {0};         // 1.8.0 (#105): czas ostatniego naruszenia kazdej flagi
   uint32_t _lastHeapCheck = 0;
   uint32_t _lastHourly = 0;
   uint32_t _lastRssiCheck = 0;

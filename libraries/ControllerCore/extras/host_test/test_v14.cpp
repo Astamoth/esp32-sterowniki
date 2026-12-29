@@ -10,6 +10,8 @@ static int g_fail = 0, g_pass = 0;
 static WiFiClient net;
 static PubSubClient client(net);
 static CcMqttSession mqtt(client);
+// 1.8.0 (#105): polaczenie w jednym obiegu, start sesji w nastepnym.
+static void connectAt(uint32_t t) { mqtt.loop(t, true); mqtt.loop(t, true); }
 
 static int connectAttempts() { int n = 0; for (auto& l : g_mqttLog) if (l.rfind("CONNECT", 0) == 0) n++; return n; }
 
@@ -40,7 +42,7 @@ static void testBackoff() {
   mqtt.loop(80000, true); CHECK(connectAttempts() == 4 && mqtt.connectFailures() == 4);
   // broker wraca: polaczenie, licznik zerowany, kolejne zerwanie znowu probuje po 5 s
   g_brokerUp = true;
-  mqtt.loop(110000, true);
+  connectAt(110000);
   CHECK(mqtt.connected() && mqtt.ready() && mqtt.connectFailures() == 0 && mqtt.currentReconnectIntervalMs() == 5000);
   g_dropConn = true; mqtt.loop(111000, true); g_dropConn = false; g_mqttLog.clear();
   mqtt.loop(114999, true); CHECK(connectAttempts() == 0);                                  // 5 s od udanego polaczenia (110000)
@@ -57,8 +59,8 @@ static void testBackoffOff() {
   mqtt.loop(5000, true); CHECK(mqtt.currentReconnectIntervalMs() == 5000);
   // blad subskrypcji po udanym connect() tez liczy sie jako niepowodzenie
   setup(); g_failSubscribe = true;
-  mqtt.loop(5000, true); CHECK(!mqtt.ready() && mqtt.connectFailures() == 1);
-  g_failSubscribe = false; mqtt.loop(20000, true); CHECK(mqtt.ready() && mqtt.connectFailures() == 0);
+  connectAt(5000); CHECK(!mqtt.ready() && mqtt.connectFailures() == 1);
+  g_failSubscribe = false; connectAt(20000); CHECK(mqtt.ready() && mqtt.connectFailures() == 0);
 }
 
 static void testDefaults() {

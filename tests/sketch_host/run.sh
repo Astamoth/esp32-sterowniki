@@ -39,6 +39,7 @@ build() {
   echo "== $name: kompilacja =="
   g++ $FLAGS $hw -x c++ "$work/$ino" -x none driver.cpp $LIBSRC -o "$work/run"
   g++ $FLAGS $hw -x c++ "$work/$ino" -x none "$scen" $LIBSRC -o "$work/scen"
+  g++ $FLAGS $hw -x c++ "$work/$ino" -x none driver_siec.cpp $LIBSRC -o "$work/siec"
   for m in $MODES; do
     mode=${m%%:*}; rest=${m#*:}; tick=${rest%%:*}; start=${rest#*:}
     echo "== $name: przebieg ($mode) =="
@@ -47,6 +48,9 @@ build() {
     python3 check.py "$work/mqtt_$mode.log" "$prefix" "$work/encje.md"
     SH_TICK=$tick SH_START=$start "$work/scen" > "$work/scen_$mode.log" || { grep -E "^FAIL" "$work/scen_$mode.log" | head -20; echo "FAIL: $name - scenariusze ($mode)"; exit 1; }
     tail -1 "$work/scen_$mode.log"
+    # Zablokowane wysylanie przy "dzialajacym" polaczeniu (#105): wspolny scenariusz dla kazdego szkicu.
+    SH_TICK=$tick SH_START=$start "$work/siec" "$prefix" > "$work/siec_$mode.log" || { grep -E "^FAIL" "$work/siec_$mode.log" | head -20; echo "FAIL: $name - siec ($mode)"; exit 1; }
+    tail -1 "$work/siec_$mode.log"
   done
 }
 

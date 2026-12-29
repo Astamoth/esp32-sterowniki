@@ -37,12 +37,12 @@ int main() {
   dump("begin");
   for (uint32_t t = 0; t <= 30000; t += 1000) {
     g_millis = t; mqtt.loop(t, true);
-    if (t == 5000) dump("pierwsze polaczenie");
+    if (t == 6000) dump("pierwsze polaczenie");
     if (t == 8000) { deliver("gold/cmd/a", "ON"); deliver("inny/temp", "21.5"); deliver("gold/cmd/b", "bzdura"); }
     if (t == 9000) dump("polecenia");
     if (t == 12000) g_dropConn = true;
     if (t == 13000) { g_dropConn = false; }
-    if (t == 20000) dump("utrata i powrot polaczenia");
+    if (t == 21000) dump("utrata i powrot polaczenia");
   }
   g_millis = 31000; mqtt.loop(31000, false); dump("brak Wi-Fi");
   printf("reconnects=%lu dropped=%lu ready=%d\n", (unsigned long)mqtt.reconnectCount(), (unsigned long)mqtt.droppedCount(), (int)mqtt.ready());

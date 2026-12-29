@@ -166,7 +166,7 @@ static void testTypedCommands() {
   mqtt.onSync([]() { return true; });
   deliver("t/num", "30.5");                       // przed gotowa sesja: odrzucone
   CHECK(mqtt.droppedCount() == 1);
-  mqtt.loop(5000, true);
+  mqtt.loop(5000, true); mqtt.loop(5005, true);   // polaczenie, potem start sesji (1.8.0, #105)
   CHECK(mqtt.ready());
   // poprawne
   deliver("t/num", "30.5"); deliver("t/num", " 31"); // spacja = odrzucone (tylko cyfry . + - e E)
@@ -332,7 +332,7 @@ static void testMisc() {
   CHECK(strcmp(CcReset::reasonText(ESP_RST_BROWNOUT), "BROWNOUT") == 0);
   CHECK(CcReset::isUnexpected(ESP_RST_PWR_GLITCH) && CcReset::isUnexpected(ESP_RST_CPU_LOCKUP));
   CHECK(!CcReset::isUnexpected(ESP_RST_USB) && !CcReset::isRestorable(ESP_RST_USB) && !CcReset::isUnexpected(ESP_RST_POWERON));
-  CHECK(strcmp(CC_VERSION, "1.7.0") == 0);
+  CHECK(strcmp(CC_VERSION, "1.8.0") == 0);
   ccSerialBegin(115200);
   CHECK(Serial.g_txTimeout == 0);
 }

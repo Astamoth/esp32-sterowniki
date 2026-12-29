@@ -84,7 +84,7 @@ static void testProblemBeforeOnline() {
   CcMqttConfig c; c.server = "10.0.0.1"; c.availabilityTopic = "kolektor/status";
   mqtt.begin(c);
   mqtt.onSync([]() { g_mqttLog.push_back("HOOK\tsync"); return true; });
-  mqtt.loop(5000, true);
+  mqtt.loop(5000, true); mqtt.loop(5005, true);   // polaczenie, potem start sesji (1.8.0, #105)
   CHECK(mqtt.ready());
   int sync = idx(g_mqttLog, "HOOK\tsync");
   int reason = idx(g_mqttLog, "PUB\tkolektor/diagnostics/problem_reason\t");
@@ -95,7 +95,7 @@ static void testProblemBeforeOnline() {
 
   // blad publikacji flagi: brak online, ponowienie przy nastepnej probie
   client._c = false; g_mqttLog.clear(); g_failPublishContains = "diagnostics/problem";
-  mqtt.loop(20000, true);
+  mqtt.loop(20000, true); mqtt.loop(20005, true);
   CHECK(!mqtt.ready() && idx(g_mqttLog, "PUB\tkolektor/status\tonline") < 0);
   g_failPublishContains.clear();
   for (uint32_t t = 25000; t <= 60000 && !mqtt.ready(); t += 5000) mqtt.loop(t, true);
