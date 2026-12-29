@@ -4,7 +4,9 @@
 // Plytka i ekran jak w sterowniku CO (nanoESP32-C6, ILI9488 480x320 + XPT2046, LovyanGFX 1.3.0).
 // Uzycie:
 //   1. Wgraj ten szkic na sterownik CO (pompa w tym czasie nie jest sterowana: przekaznik OFF, GPIO0 = LOW).
-//   2. Otworz Monitor portu szeregowego (115200). Dotykaj kolejno strzalek w rogach ekranu (najlepiej rysikiem).
+//   2. Otworz Monitor portu szeregowego (115200). Przez pierwsze 15 s test dotyku (T_IRQ i surowe x/y w monitorze i na ekranie),
+//      potem dotykaj kolejno strzalek w rogach ekranu (najlepiej rysikiem). Monitor wymaga "USB CDC On Boot: Enabled"
+//      i kabla w gniezdzie USB natywnym ESP32-C6 (tak jak przy sterowniku CO).
 //   3. Skopiuj linie "const uint16_t TOUCH_CALIBRATION[8] = {...};" do szkicu esp32_co_controller.ino (zamiast zer).
 //   4. Sprawdz: po kalibracji dotkniecie rysuje kropke i wypisuje x, y (obszar nastawy na ekranie glownym:
 //      x 300-479, y 226-319; strzalki ekranu nastawy: x 350-469, y 20-149 i 170-299).
@@ -85,13 +87,37 @@ void setup() {
   digitalWrite(TFT_LED, HIGH);
   Serial.begin(115200);
   delay(1500);
+  Serial.println();
+  Serial.println("[KALIBRACJA] start (szkic kalibracji dotyku CO)");
 
   tft.init();
   tft.setRotation(1);   // jak w sterowniku CO: poziomo 480x320
   tft.fillScreen(TFT_BLACK);
   tft.setTextColor(TFT_WHITE, TFT_BLACK);
   tft.setFont(&fonts::FreeSansBold9pt7b);
+
+  // Diagnostyka przed kalibracja (calibrateTouch czeka bez konca na dotyk): przez DIAG_MS co 0,5 s stan T_IRQ
+  // (LOW = nacisk) i surowy odczyt XPT2046. Brak zmian przy dotyku = problem z okablowaniem dotyku (T_CS, T_IRQ, T_DO/MISO).
+  constexpr uint32_t DIAG_MS = 15000UL;
+  tft.drawCentreString("Test dotyku 15 s: dotykaj ekranu", 240, 120);
+  Serial.println("[KALIBRACJA] test dotyku 15 s: dotykaj ekranu (T_IRQ powinno byc 0, raw x/y ok. 200-3900)");
+  uint32_t t0 = millis(), last = 0;
+  while (millis() - t0 < DIAG_MS) {
+    if (millis() - last >= 500) {
+      last = millis();
+      uint16_t rx = 0, ry = 0;
+      int n = tft.getTouchRaw(&rx, &ry);
+      char line[64];
+      snprintf(line, sizeof(line), "T_IRQ=%d  dotyk=%d  raw x=%u y=%u   ", digitalRead(TFT_T_IRQ), n, rx, ry);
+      Serial.println(line);
+      tft.drawString(line, 40, 170);
+    }
+    delay(10);
+  }
+
+  tft.fillScreen(TFT_BLACK);
   tft.drawCentreString("Dotknij kolejno strzalek w rogach", 240, 140);
+  Serial.println("[KALIBRACJA] dotknij kolejno strzalek w rogach ekranu");
 
   uint16_t cal[8];
   tft.calibrateTouch(cal, TFT_WHITE, TFT_BLACK, 30);
