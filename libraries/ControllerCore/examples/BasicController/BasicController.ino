@@ -29,7 +29,7 @@ CcRtcState rtc;                     // w value() zapamietujemy stan przekaznika
 CcSelfDiag selfDiag;
 CcDiagnostics diag;
 CcHaDiscovery ha;
-WiFiClient net;
+CcNetClient net;                    // klient z limitem czasu wysylania (1.8.0, #105)
 PubSubClient client(net);
 CcMqttSession mqtt(client);
 
@@ -107,6 +107,8 @@ void setup() {
   CcMqttConfig mc;
   mc.server = MQTT_SERVER; mc.port = MQTT_PORT; mc.clientId = MQTT_CLIENT_ID;
   mc.user = MQTT_USER; mc.password = MQTT_PASSWORD; mc.availabilityTopic = AVAILABILITY_TOPIC;
+  net.setConnectionTimeout(mc.connectTimeoutMs);   // limity sieci: zablokowane lacze nie zatrzymuje petli
+  net.setWriteTimeout(mc.writeTimeoutMs);
   mqtt.begin(mc);
   mqtt.addCommandTopic(CMD_TOPIC);           // indeks 0
   mqtt.onParse(parseCommand);

@@ -4,7 +4,7 @@
 struct CcSelfDiagConfig {
   uint32_t heapLowBytes = 100000;       // wolny heap ponizej = LOW_HEAP (1.4.0: 100 kB, z danych z pracy basenu i nawadniania)
   uint32_t maxBlockLowBytes = 70000;    // najwiekszy ciagly blok ponizej = FRAGMENTED
-  uint32_t loopMaxMs = 4000;            // jedna iteracja loop() dluzej = SLOW_LOOP (1.4.0: 4 s, bo niedostepny broker blokuje connect() ok. 3 s; WDT 15 s)
+  uint32_t loopMaxMs = 4000;            // jedna iteracja loop() dluzej = SLOW_LOOP (4 s; niedostepny broker blokuje connect() do 1,5 s, z CONNACK do 3,5 s; WDT 15 s)
   uint8_t  leakStreakHours = 6;         // tyle godzin z rzedu nowych minimow heap = HEAP_LEAK
   uint32_t leakMinDropBytes = 2000;     // i spadek minimum o co najmniej tyle bajtow
   uint32_t heapCheckMs = 10000;

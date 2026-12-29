@@ -80,7 +80,7 @@ Pełny przykład: `examples/BasicController` (jeden przekaźnik, wszystkie modu�
 #include <ControllerCore.h>
 #include <PubSubClient.h>
 
-WiFiClient net; PubSubClient client(net);
+CcNetClient net; PubSubClient client(net);
 CcMqttSession mqtt(client); CcWifi wifi; CcOta ota; CcRtcState rtc; CcSelfDiag selfDiag; CcDiagnostics diag; CcHaDiscovery ha;
 
 void setup() {
@@ -89,7 +89,7 @@ void setup() {
   rtc.begin();                                         // przed pierwszym setValue()
   ccWatchdog.begin(15000);
   // wifi.begin(), ota.begin(), selfDiag.begin(), diag.begin()/ha.begin(), ccAdd...Entries(),
-  // mqtt.begin(), mqtt.addCommandTopic(), mqtt.onParse/onExecute/onSync/onDiscovery/onSessionReady
+  // net.setConnectionTimeout()/setWriteTimeout() z CcMqttConfig, mqtt.begin(), mqtt.addCommandTopic(), mqtt.onParse/onExecute/onSync/onDiscovery/onSessionReady
 }
 
 void loop() {
