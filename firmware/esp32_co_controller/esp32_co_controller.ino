@@ -98,7 +98,7 @@ constexpr uint32_t BACKLIGHT_OFF_DELAY_MS = 5000UL;    // brak obecnosci przez t
 constexpr uint8_t TFT_T_CS = 10;      // dotyk XPT2046 (#101); do inicjalizacji ekranu HIGH (nieaktywny na wspolnej magistrali)
 constexpr uint8_t TFT_T_IRQ = 11;     // LOW = nacisk (odczyt panelu tylko wtedy)
 // Kalibracja dotyku (#101): 8 wartosci wypisanych przez szkic firmware/esp32_co_touch_calibration. Same zera = dotyk wylaczony.
-const uint16_t TOUCH_CALIBRATION[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+const uint16_t TOUCH_CALIBRATION[8] = {233, 3917, 238, 229, 3799, 3875, 3866, 252};
 
 // ---------------- KLUCZE ENCJI (1.4R, #63): stan co/<klucz>, polecenie co/<klucz>/set ----------------
 const char* K_MANUAL   = "pompa_reczne";      // switch (polecenie ON/OFF)
