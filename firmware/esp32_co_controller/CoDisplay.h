@@ -199,7 +199,8 @@ class CoDisplay {
   static constexpr int kIconX = kRightEdge - (4 * kIconPx + 3 * kIconGap);
   static constexpr int kSetpointGap = 6;                          // odstep cyfry nastawy - znak stopnia
   // Ekran nastawy (#101): cyfry w buforze _big (kBigW x kBigH) Font7 x2 ("40.0" ok. 215 px), przed strzalkami (x od 350).
-  static constexpr int kEditX = 20, kEditY = 112, kEditLabelY = 70, kEditHintY = 236;
+  static constexpr int kEditCenterX = CoTouchLayout::kEditUp.x / 2;   // srodek pola na lewo od strzalek
+  static constexpr int kEditY = 112, kEditLabelY = 70, kEditHintY = 236;
   static constexpr float kEditSize = 2.0f;
   // wskazniki do czcionek (typ GFXfont daje dostep do tabeli glifow)
   const lgfx::GFXfont* kLabelFont = &fonts::FreeSansBold9pt7b;
@@ -400,13 +401,22 @@ class CoDisplay {
 
   // Ekran nastawy (#101): po lewej nastawa duzymi cyframi (bufor _big, cyfry Font7 maja stala szerokosc, a nastawa
   // zawsze ma postac "dd.d"), po prawej strzalki z CoTouchLayout. Jednostka rysowana raz, cyfry i strzalki przy zmianie.
+  // Napisy i grupa "cyfry + jednostka" na wspolnej osi: srodek pola na lewo od strzalek (kEditCenterX). Szerokosc grupy
+  // liczona z wzorca "88.8", wiec polozenie nie zalezy od wartosci; cyfry wyrownane do prawej tuz przed jednostka.
   void drawEditStatic() {
     _tft.fillScreen(TFT_BLACK);
-    drawLabel(kEditX + kBigW / 2, kEditLabelY, "nastawa pieca CO", true);
-    drawLabel(kEditX + kBigW / 2, kEditHintY, "zapis automatyczny", true);
-    int top = 0;
-    if (_bigOk) top = measure(_big, "8", kEditSize).minY;
-    drawUnit(_tft, Unit::DegC, kEditX + kBigW + kUnitGap, kEditY + top);
+    drawLabel(kEditCenterX, kEditLabelY, "nastawa pieca CO", true);
+    drawLabel(kEditCenterX, kEditHintY, "zapis automatyczny", true);
+    int top = 0, refW = kBigW - 4;
+    if (_bigOk) {
+      Ext r = measure(_big, "88.8", kEditSize);
+      top = r.minY;
+      refW = r.maxX - r.minX + 1;
+    }
+    int digitsRight = kEditCenterX - (refW + kUnitGap + unitWidth(Unit::DegC)) / 2 + refW;   // za ostatnia cyfra
+    _editX = digitsRight - (kBigW - 4);
+    if (_editX < 0) _editX = 0;
+    drawUnit(_tft, Unit::DegC, _editX + kBigW + kUnitGap, kEditY + top);
     _editDrawn = false;
   }
 
@@ -424,7 +434,7 @@ class CoDisplay {
       _big.setTextSize(kEditSize);
       _big.setTextColor(TFT_WHITE, TFT_BLACK);
       _big.drawString(b, kBigW - 4 - e.maxX, 0);   // do prawej: cyfry tuz przed jednostka
-      _big.pushSprite(kEditX, kEditY);
+      _big.pushSprite(_editX, kEditY);
     }
     if (!arrows) return;
     drawArrow(CoTouchLayout::kEditUp, true, s.editCanUp);
@@ -445,6 +455,7 @@ class CoDisplay {
   lgfx::LGFX_Sprite _big, _press, _co;
   bool _ok = false, _bigOk = false, _pressOk = false, _coOk = false, _drawn = false;
   bool _touchOk = false, _editShown = false, _editDrawn = false;
+  int _editX = 0;                 // lewa krawedz bufora cyfr na ekranie nastawy (z drawEditStatic)
   uint32_t _lastDraw = 0;
   CoScreen _l, _e;
 };
