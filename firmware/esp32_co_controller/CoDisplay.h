@@ -401,12 +401,11 @@ class CoDisplay {
 
   // Ekran nastawy (#101): po lewej nastawa duzymi cyframi (bufor _big, cyfry Font7 maja stala szerokosc, a nastawa
   // zawsze ma postac "dd.d"), po prawej strzalki z CoTouchLayout. Jednostka rysowana raz, cyfry i strzalki przy zmianie.
-  // Napisy i grupa "cyfry + jednostka" na wspolnej osi: srodek pola na lewo od strzalek (kEditCenterX). Szerokosc grupy
-  // liczona z wzorca "88.8", wiec polozenie nie zalezy od wartosci; cyfry wyrownane do prawej tuz przed jednostka.
+  // Grupa "cyfry + jednostka" wysrodkowana w polu na lewo od strzalek (kEditCenterX); szerokosc z wzorca "88.8", wiec
+  // polozenie nie zalezy od wartosci; cyfry wyrownane do prawej tuz przed jednostka. Napisy do lewej, rowno z widoczna
+  // lewa krawedzia cyfr wzorca (wariant B, decyzja wlasciciela 30.12.2026).
   void drawEditStatic() {
     _tft.fillScreen(TFT_BLACK);
-    drawLabel(kEditCenterX, kEditLabelY, "nastawa pieca CO", true);
-    drawLabel(kEditCenterX, kEditHintY, "zapis automatyczny", true);
     int top = 0, refW = kBigW - 4;
     if (_bigOk) {
       Ext r = measure(_big, "88.8", kEditSize);
@@ -416,6 +415,9 @@ class CoDisplay {
     int digitsRight = kEditCenterX - (refW + kUnitGap + unitWidth(Unit::DegC)) / 2 + refW;   // za ostatnia cyfra
     _editX = digitsRight - (kBigW - 4);
     if (_editX < 0) _editX = 0;
+    int digitsLeft = _editX + (kBigW - 4) - refW + 1;   // widoczna lewa krawedz cyfr wzorca
+    drawLabel(digitsLeft, kEditLabelY, "nastawa pieca CO", false);
+    drawLabel(digitsLeft, kEditHintY, "zapis automatyczny", false);
     drawUnit(_tft, Unit::DegC, _editX + kBigW + kUnitGap, kEditY + top);
     _editDrawn = false;
   }
